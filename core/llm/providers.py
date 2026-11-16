@@ -52,7 +52,7 @@ class GroqProvider(AIProvider):
             resposta = self._cliente.chat.completions.create(
                 model=self._modelo,
                 messages=[
-                    {"role": "system", "content": "Você é um classificador de intenções. Responda APENAS com JSON puro: {\"intent\": \"nome_exato\", \"parametros\": {}}. Use EXATAMENTE estes nomes de intent: abrir_programa, buscar_web, fetch_page, previsao_tempo, noticias, lembrete, tocar_musica, comando_sistema, executar_cmd, diagnostico, ip_local, ip_publico, info_disco, info_so, info_processos, info_servicos, info_rede, configuracao, analisar_ecra, gerar_imagem, salvar_conhecimento, buscar_conhecimento, listar_conhecimento, audio_devices, capturar_webcam, gravar_tela, tirar_print, listar_janelas, alternar_janela, fechar_janela, listar_sessoes_audio, volume_app, programas_abertos, listar_servicos_windows, controle_servico, ler_registro, volume_total, info_hardware, matar_processo, verificar_programa, smarthome_dispositivos, smarthome_ligar, smarthome_desligar, smarthome_brilho, smarthome_temperatura, smarthome_cena, ajuda, sugestao_proativa, conversa. NUNCA invente nomes. Se não reconhecer, use 'conversa'. Sem markdown, sem explicações."},
+                    {"role": "system", "content": "Classifique o comando. Responda só JSON com intent e parametros. Sem texto fora do JSON."},
                     {"role": "user", "content": prompt},
                 ],
                 temperature=temperatura,
@@ -265,11 +265,11 @@ class OpenAICompatProvider(AIProvider):
         try:
             return self._chat(
                 [
-                    {"role": "system", "content": "Você é um classificador de intenções. Responda APENAS com JSON puro: {\"intent\": \"nome_exato\", \"parametros\": {}}. Use EXATAMENTE estes nomes de intent: abrir_programa, buscar_web, fetch_page, previsao_tempo, noticias, lembrete, tocar_musica, comando_sistema, executar_cmd, diagnostico, ip_local, ip_publico, info_disco, info_so, info_processos, info_servicos, info_rede, configuracao, analisar_ecra, gerar_imagem, salvar_conhecimento, buscar_conhecimento, listar_conhecimento, audio_devices, capturar_webcam, gravar_tela, tirar_print, listar_janelas, alternar_janela, fechar_janela, listar_sessoes_audio, volume_app, programas_abertos, listar_servicos_windows, controle_servico, ler_registro, volume_total, info_hardware, matar_processo, verificar_programa, smarthome_dispositivos, smarthome_ligar, smarthome_desligar, smarthome_brilho, smarthome_temperatura, smarthome_cena, ajuda, sugestao_proativa, conversa. NUNCA invente nomes. Se não reconhecer, use 'conversa'. Sem markdown, sem explicações."},
+                    {"role": "system", "content": "Classifique o comando. Responda só JSON com intent e parametros. Sem texto fora do JSON."},
                     {"role": "user", "content": prompt},
                 ],
                 temperature=temperatura,
-                max_tokens=300,
+                max_tokens=80,
             )
         except Exception as e:
             log.warning("OpenAI-compatible API error (%s): %s", self._base_url, e)
@@ -279,15 +279,15 @@ class OpenAICompatProvider(AIProvider):
         self, texto: str, memoria: list[dict[str, str]], persona: str
     ) -> str:
         messages = [{"role": "system", "content": persona}]
-        for item in memoria:
-            messages.append({"role": "user", "content": item["u"]})
-            messages.append({"role": "assistant", "content": item["d"]})
+        for item in memoria[-4:]:
+            messages.append({"role": "user", "content": (item.get("u") or "")[:280]})
+            messages.append({"role": "assistant", "content": (item.get("d") or "")[:220]})
         mem = _memorias_msg()
         if mem:
-            messages.append({"role": "system", "content": mem})
+            messages.append({"role": "system", "content": mem[:800]})
         messages.append({"role": "user", "content": texto})
         try:
-            return self._chat(messages, temperature=0.9, max_tokens=512)
+            return self._chat(messages, temperature=0.4, max_tokens=80)
         except Exception as e:
             log.warning("OpenAI-compatible API error (%s): %s", self._base_url, e)
             raise

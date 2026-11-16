@@ -38,6 +38,7 @@ _PROGRAMAS: dict[str, str | None] = {
     "powershell": "powershell",
     "explorador de arquivos": "explorer",
     "arquivos": "explorer",
+    "lixeira": "explorer shell:RecycleBinFolder",
     "paint": "mspaint",
     "word": "winword",
     "excel": "excel",
@@ -166,6 +167,173 @@ _CMD_PS: dict[str, str] = {
     "bateria": "powercfg /batteryreport",
     "usb devices": "Get-PnPDevice | Where-Object {$_.Class -eq 'USB'} | Select-Object FriendlyName, Status | ConvertTo-Json",
 }
+
+
+_PALAVRAS_PC = ("pc", "computador", "maquina", "notebook", "windows", "sistema")
+_VERBOS_SISTEMA = (
+    (r"\bdeslig(?:a|ue|ar|ando|ado)\b", "desligar"),
+    (r"\breinici(?:a|e|ar|ando)\b", "reiniciar"),
+    (r"\bbloquei(?:a|e)\b|\bbloquear\b", "bloquear"),
+    (r"\bhibern(?:a|e|ar)\b", "hibernar"),
+    (r"\bsuspend(?:e|a|er)\b", "suspender"),
+)
+
+
+def normalizar_acao_sistema(acao: str, comando: str = "") -> str:
+    """Converte 'desliga o PC', 'desligue o computador'... para a forma que o controlador entende.
+
+    Devolve "" quando for ambíguo: 'desligar' sozinho pode ser a luz, a TV... então não desliga o PC.
+    """
+    import unicodedata
+
+    def limpar(s: str) -> str:
+        s = unicodedata.normalize("NFD", (s or "").lower())
+        s = "".join(c for c in s if not unicodedata.combining(c))
+        s = re.sub(r"[^\w\s%]", " ", s)
+        return " ".join(s.split())
+
+    if re.match(r"\s*(executar|rode|roda|cmd)\b", acao or "", re.IGNORECASE):
+        return (acao or "").lower().strip()  # comando de PowerShell: não mexer na pontuação
+
+    texto = limpar(acao)
+    for padrao, forma in _VERBOS_SISTEMA:
+        texto = re.sub(padrao, forma, texto)
+    texto = " ".join(p for p in texto.split() if p not in {"o", "a", "os", "as", "meu", "minha", "esse", "este", "essa", "esta"})
+
+    texto = texto.replace("_", " ")
+    canon = _canon_acao_pc(texto)
+    if canon:
+        return canon
+
+    if texto.startswith("desligar"):
+        if re.search(r"\bmonitor\b", texto):
+            return "desligar monitor"
+        if re.search(r"\bagora\b|\bja\b", texto):
+            return "desligar agora"
+        minutos = re.search(r"(\d+)\s*(?:min|minuto|minutos)\b", texto)
+        horas = re.search(r"(\d+)\s*(?:h|hora|horas)\b", texto)
+        if minutos:
+            return f"desligar em {minutos.group(1)} minutos"
+        if horas:
+            return f"desligar em {int(horas.group(1)) * 60} minutos"
+        contexto = f"{texto} {limpar(comando)}"
+        if any(re.search(rf"\b{p}\b", contexto) for p in _PALAVRAS_PC):
+            return "desligar pc"
+        return ""
+    if texto.startswith("bloquear"):
+        return "bloquear tela"
+    return texto
+
+
+def _canon_acao_pc(texto: str) -> str | None:
+    """Converte o nome que o modelo inventa, ou a frase falada, na ação que existe."""
+    if texto in _ALIAS_ACAO_PC:
+        return _ALIAS_ACAO_PC[texto]
+    if re.search(r"\bmaximiz", texto) and re.search(r"\b(tela|janela)\b", texto):
+        return "maximizar janela"
+    if re.search(r"\bminimiz", texto) and "tudo" not in texto and re.search(r"\b(janela|tela)\b", texto):
+        return "minimizar janela"
+    if re.search(r"\brestaur", texto) and re.search(r"\b(janela|tela)\b", texto):
+        return "restaurar janela"
+    if re.search(r"\b(esvazi|limpar)\w*\b", texto) and "lixeira" in texto:
+        return "esvaziar lixeira"
+    if re.search(r"\b(apagar|desligar)\b", texto) and re.search(r"\b(monitor|tela)\b", texto) and "limpar" not in texto:
+        return "desligar monitor"
+    if "tela cheia" in texto or texto in {"fullscreen", "full screen"}:
+        if texto.startswith("sair"):
+            return "sair tela cheia"
+        return "tela cheia"
+    return None
+
+
+_ALIAS_ACAO_PC = {
+    "maximizar tela": "maximizar janela",
+    "maximizar janela": "maximizar janela",
+    "maximize tela": "maximizar janela",
+    "maximize janela": "maximizar janela",
+    "minimizar janela": "minimizar janela",
+    "minimizar tela": "minimizar janela",
+    "minimiza janela": "minimizar janela",
+    "restaurar janela": "restaurar janela",
+    "restaurar tela": "restaurar janela",
+    "restaura janela": "restaurar janela",
+    "tela cheia": "tela cheia",
+    "entrar tela cheia": "tela cheia",
+    "modo tela cheia": "tela cheia",
+    "fullscreen": "tela cheia",
+    "sair tela cheia": "sair tela cheia",
+    "sair da tela cheia": "sair tela cheia",
+    "esvaziar lixeira": "esvaziar lixeira",
+    "esvazia lixeira": "esvaziar lixeira",
+    "limpar lixeira": "esvaziar lixeira",
+    "copiar": "copiar",
+    "copia": "copiar",
+    "copie": "copiar",
+    "colar": "colar",
+    "cola": "colar",
+    "cole": "colar",
+    "recortar": "recortar",
+    "recorta": "recortar",
+    "desfazer": "desfazer",
+    "desfaz": "desfazer",
+    "refazer": "refazer",
+    "refaz": "refazer",
+    "selecionar tudo": "selecionar tudo",
+    "seleciona tudo": "selecionar tudo",
+    "salvar": "salvar",
+    "salva": "salvar",
+    "imprimir": "imprimir",
+    "imprime": "imprimir",
+    "nova aba": "nova aba",
+    "atualizar pagina": "atualizar pagina",
+    "recarregar pagina": "atualizar pagina",
+    "recarregar": "atualizar pagina",
+    "visao de tarefas": "visao de tarefas",
+    "task view": "visao de tarefas",
+    "encaixar esquerda": "encaixar esquerda",
+    "encaixar direita": "encaixar direita",
+    "janela esquerda": "encaixar esquerda",
+    "janela direita": "encaixar direita",
+    "desligar monitor": "desligar monitor",
+    "apagar monitor": "desligar monitor",
+    "apagar tela": "desligar monitor",
+    "recorte": "recorte",
+    "ferramenta de recorte": "recorte",
+    "captura de recorte": "recorte",
+    "ativar som": "ativar som",
+    "desmutar": "ativar som",
+    "tirar do mudo": "ativar som",
+    "aumentar zoom": "aumentar zoom",
+    "diminuir zoom": "diminuir zoom",
+}
+
+
+def mostrar_janela_ativa(codigo: int) -> bool:
+    """Muda o estado da janela da frente. 3 maximiza, 6 minimiza, 9 restaura."""
+    import ctypes
+    user32 = ctypes.windll.user32
+    hwnd = user32.GetForegroundWindow()
+    if not hwnd:
+        return False
+    user32.ShowWindow(hwnd, codigo)
+    return True
+
+
+def maximizar_janela_ativa() -> bool:
+    """Maximiza a janela que está na frente."""
+    return mostrar_janela_ativa(3)
+
+
+def desligar_monitor() -> None:
+    import ctypes
+    ctypes.windll.user32.SendMessageW(0xFFFF, 0x0112, 0xF170, 2)
+
+
+def esvaziar_lixeira() -> None:
+    subprocess.Popen(
+        ["powershell", "-NoProfile", "-Command", "Clear-RecycleBin -Force -ErrorAction SilentlyContinue"],
+        creationflags=_CREATE_NO_WINDOW,
+    )
 
 
 class ControladorPC:
@@ -303,13 +471,16 @@ class ControladorPC:
         )
 
     # ── COMANDOS DE SISTEMA ────────────────────────────────────────
-    def executar_comando_sistema(self, acao: str) -> None:
-        acao = acao.lower().strip()
+    def executar_comando_sistema(self, acao: str, comando: str = "") -> bool:
+        """Executa a ação. False se não entendeu (nada foi feito)."""
+        acao = normalizar_acao_sistema(acao, comando) or ""
+        if not acao:
+            return False
         for palavras, handler in self._COMANDOS_SISTEMA:
             if any(p in acao for p in palavras):
                 handler(self, acao)
-                return
-        falar(f"Comando de sistema '{acao}' nao reconhecido.")
+                return True
+        return False
 
     def _cmd_desligar_pc(self, acao: str) -> None:
         subprocess.Popen("shutdown /s /t 30", shell=True, creationflags=_CREATE_NO_WINDOW)
@@ -383,6 +554,100 @@ class ControladorPC:
         keyboard.send("windows+d")
         falar("Mostrando area de trabalho.")
 
+    def _cmd_maximizar(self, acao: str) -> None:
+        if maximizar_janela_ativa():
+            falar("Tela maximizada.")
+        else:
+            falar("Não consegui maximizar a janela da frente.")
+
+    def _cmd_minimizar_janela(self, acao: str) -> None:
+        if mostrar_janela_ativa(6):
+            falar("Janela minimizada.")
+        else:
+            falar("Não consegui minimizar a janela da frente.")
+
+    def _cmd_restaurar_janela(self, acao: str) -> None:
+        if mostrar_janela_ativa(9):
+            falar("Janela restaurada.")
+        else:
+            falar("Não consegui restaurar a janela da frente.")
+
+    def _atalho(self, teclas: str, mensagem: str) -> None:
+        if keyboard is None:
+            falar("O controle do teclado não está disponível.")
+            return
+        keyboard.send(teclas)
+        falar(mensagem)
+
+    def _cmd_tela_cheia(self, acao: str) -> None:
+        self._atalho("f11", "Tela cheia.")
+
+    def _cmd_sair_tela_cheia(self, acao: str) -> None:
+        self._atalho("f11", "Saindo da tela cheia.")
+
+    def _cmd_encaixar_esquerda(self, acao: str) -> None:
+        self._atalho("windows+left", "Janela à esquerda.")
+
+    def _cmd_encaixar_direita(self, acao: str) -> None:
+        self._atalho("windows+right", "Janela à direita.")
+
+    def _cmd_visao_tarefas(self, acao: str) -> None:
+        self._atalho("windows+tab", "Visão de tarefas.")
+
+    def _cmd_recorte(self, acao: str) -> None:
+        self._atalho("windows+shift+s", "Ferramenta de recorte aberta.")
+
+    def _cmd_copiar(self, acao: str) -> None:
+        self._atalho("ctrl+c", "Copiado.")
+
+    def _cmd_colar(self, acao: str) -> None:
+        self._atalho("ctrl+v", "Colado.")
+
+    def _cmd_recortar(self, acao: str) -> None:
+        self._atalho("ctrl+x", "Recortado.")
+
+    def _cmd_desfazer(self, acao: str) -> None:
+        self._atalho("ctrl+z", "Desfeito.")
+
+    def _cmd_refazer(self, acao: str) -> None:
+        self._atalho("ctrl+y", "Refeito.")
+
+    def _cmd_selecionar_tudo(self, acao: str) -> None:
+        self._atalho("ctrl+a", "Tudo selecionado.")
+
+    def _cmd_salvar(self, acao: str) -> None:
+        self._atalho("ctrl+s", "Salvo.")
+
+    def _cmd_imprimir(self, acao: str) -> None:
+        self._atalho("ctrl+p", "Imprimir.")
+
+    def _cmd_nova_aba(self, acao: str) -> None:
+        self._atalho("ctrl+t", "Nova aba.")
+
+    def _cmd_atualizar_pagina(self, acao: str) -> None:
+        self._atalho("f5", "Página atualizada.")
+
+    def _cmd_zoom_mais(self, acao: str) -> None:
+        self._atalho("ctrl+plus", "Zoom aumentado.")
+
+    def _cmd_zoom_menos(self, acao: str) -> None:
+        self._atalho("ctrl+minus", "Zoom reduzido.")
+
+    def _cmd_ativar_som(self, acao: str) -> None:
+        if keyboard is None:
+            falar("O controle do teclado não está disponível.")
+            return
+        keyboard.send("volume up")
+        falar("Som ativado.")
+
+    def _cmd_desligar_monitor(self, acao: str) -> None:
+        desligar_monitor()
+        falar("Monitor desligado.")
+
+    def _cmd_esvaziar_lixeira(self, acao: str) -> None:
+        esvaziar_lixeira()
+        falar("Lixeira esvaziada.")
+
     def _cmd_fechar_janela(self, acao: str) -> None:
         keyboard.send("alt+f4")
         falar("Fechando janela.")
@@ -434,6 +699,30 @@ class ControladorPC:
         (["proxima musica", "proxima faixa", "pular musica", "proxima"], _cmd_proxima),
         (["anterior", "voltar faixa", "faixa anterior"], _cmd_anterior),
         (["minimizar tudo", "mostrar area de trabalho", "limpar tela"], _cmd_minimizar_tudo),
+        (["maximizar janela", "maximizar tela"], _cmd_maximizar),
+        (["minimizar janela"], _cmd_minimizar_janela),
+        (["restaurar janela"], _cmd_restaurar_janela),
+        (["sair tela cheia"], _cmd_sair_tela_cheia),
+        (["tela cheia"], _cmd_tela_cheia),
+        (["encaixar esquerda"], _cmd_encaixar_esquerda),
+        (["encaixar direita"], _cmd_encaixar_direita),
+        (["visao de tarefas"], _cmd_visao_tarefas),
+        (["recortar"], _cmd_recortar),
+        (["recorte"], _cmd_recorte),
+        (["copiar"], _cmd_copiar),
+        (["colar"], _cmd_colar),
+        (["desfazer"], _cmd_desfazer),
+        (["refazer"], _cmd_refazer),
+        (["selecionar tudo"], _cmd_selecionar_tudo),
+        (["salvar"], _cmd_salvar),
+        (["imprimir"], _cmd_imprimir),
+        (["nova aba"], _cmd_nova_aba),
+        (["atualizar pagina"], _cmd_atualizar_pagina),
+        (["aumentar zoom"], _cmd_zoom_mais),
+        (["diminuir zoom"], _cmd_zoom_menos),
+        (["ativar som"], _cmd_ativar_som),
+        (["desligar monitor"], _cmd_desligar_monitor),
+        (["esvaziar lixeira"], _cmd_esvaziar_lixeira),
         (["fechar janela", "fechar programa"], _cmd_fechar_janela),
         (["fechar aba"], _cmd_fechar_aba),
         (["alternar janela", "trocar janela", "mudar de janela"], _cmd_alternar_janela),

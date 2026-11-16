@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import logging
 import os
-import subprocess
 from datetime import datetime
+from urllib.parse import quote
 
 from core.settings import settings
 from core.voice import falar
 
-_PASTA_IMAGENS = os.path.join(os.path.dirname(os.path.dirname(__file__)), "imagens")
+log = logging.getLogger("Viviane")
+
+_PASTA_IMAGENS = str(settings.BASE_DIR / "imagens")
 ESTILOS_DISPONIVEIS = [
     "Realista", "Cartoon", "Pintura a óleo", "Digital art", "Desenho animado",
     "Aquarela", "Fotografia", "Cinematográfico", "Cyberpunk", "Fantasia",
@@ -55,22 +58,34 @@ _NEGATIVO_PADRAO = "text, letters, watermark, signature, ugly, deformed, blurry,
 
 def gerar_imagem(prompt: str, estilo: str | None = None) -> str:
     try:
-        estilo_prompt = _PROMPTS_ESTILOS.get(estilo, "")
+        os.makedirs(_PASTA_IMAGENS, exist_ok=True)
+        estilo_prompt = _PROMPTS_ESTILOS.get(estilo or "", "")
         prompt_final = f"{prompt}, {estilo_prompt}" if estilo_prompt else prompt
-        caminho = _replicate(prompt_final)
+        caminho, erro = _gerar(prompt_final)
         if caminho:
             os.startfile(caminho)
             falar("Imagem gerada com sucesso.")
             return f"Imagem salva em: {caminho}"
-        falar("Não foi possível gerar a imagem.")
-        return "Erro ao gerar imagem."
+        msg = erro or "Não foi possível gerar a imagem."
+        falar(msg)
+        return msg
     except Exception as e:
-        erro = f"Erro ao gerar imagem: {str(e)[:100]}"
+        erro = f"Erro ao gerar imagem: {str(e)[:140]}"
+        log.warning(erro)
         falar(erro)
         return erro
 
 
-def _replicate(prompt: str) -> str | None:
+def _gerar(prompt: str) -> tuple[str | None, str | None]:
+    if (settings.replicate_api_key or "").strip():
+        caminho, erro = _replicate(prompt)
+        if caminho:
+            return caminho, None
+        log.warning("Replicate falhou, tentando Pollinations: %s", erro)
+    return _pollinations(prompt)
+
+
+def _replicate(prompt: str) -> tuple[str | None, str | None]:
     try:
         os.environ["REPLICATE_API_TOKEN"] = settings.replicate_api_key
         import replicate
@@ -85,28 +100,45 @@ def _replicate(prompt: str) -> str | None:
                 "num_inference_steps": 25,
             },
         )
-        url = output[0] if isinstance(output, list) else output
-        return _baixar(url)
+        url = output[0] if isinstance(output, list) else str(output)
+        return _baixar(str(url))
     except Exception as e:
         msg = str(e)
         if "402" in msg or "credit" in msg.lower():
-            falar("Créditos do Replicate esgotados. Configure uma chave válida para gerar imagens.")
-        else:
-            falar(f"Falha ao gerar imagem: {msg[:60]}")
-        return None
+            return None, "Créditos do Replicate esgotados."
+        return None, f"Falha no Replicate: {msg[:80]}"
 
 
-def _baixar(url: str) -> str | None:
+def _pollinations(prompt: str) -> tuple[str | None, str | None]:
+    url = (
+        "https://image.pollinations.ai/prompt/"
+        + quote(prompt)
+        + "?width=1024&height=1024&nologo=true&model=flux"
+    )
+    return _baixar(url, timeout=90)
+
+
+def _baixar(url: str, timeout: int = 60) -> tuple[str | None, str | None]:
     try:
         import requests
-        resp = requests.get(url, timeout=60)
-        if resp.status_code != 200:
-            return None
-        nome = f"viviane_{datetime.now().strftime('%Y%m%d_%H%M%S')}.png"
+        resp = requests.get(url, timeout=timeout)
+        if resp.status_code != 200 or not resp.content:
+            return None, f"O gerador de imagem respondeu {resp.status_code}."
+        tipo = (resp.headers.get("content-type") or "").lower()
+        if "png" in tipo:
+            ext = "png"
+        elif "webp" in tipo:
+            ext = "webp"
+        elif "jpeg" in tipo or "jpg" in tipo:
+            ext = "jpg"
+        else:
+            ext = "png"
+        os.makedirs(_PASTA_IMAGENS, exist_ok=True)
+        nome = f"viviane_{datetime.now().strftime('%Y%m%d_%H%M%S')}.{ext}"
         caminho = os.path.join(_PASTA_IMAGENS, nome)
         with open(caminho, "wb") as f:
             f.write(resp.content)
-        return caminho
+        return caminho, None
     except Exception as e:
-        print(f"  Erro ao baixar: {e}")
-        return None
+        log.warning("Erro ao baixar imagem: %s", e)
+        return None, f"Erro ao baixar a imagem: {str(e)[:80]}"

@@ -61,6 +61,7 @@ class Assistente:
             target=self._varredura_programas, daemon=True
         )
         self._ultima_varredura: list[dict] = []
+        self._espera_aparelho = None
         try:
             nucleo.initialize()
         except Exception as exc:
@@ -148,6 +149,13 @@ class Assistente:
                 parar_tudo()
                 return "Parei de falar."
 
+            aparelho = self._resolver_aparelho(
+                comando_processar, falar_resposta=falar_resposta
+            )
+            if aparelho is not None:
+                log.info("Aparelho: %s", aparelho[:80])
+                return aparelho
+
             if not comando_processar:
                 return self._oferecer_ajuda(falar_resposta=falar_resposta)
 
@@ -172,6 +180,42 @@ class Assistente:
                 falar_resposta=falar_resposta,
             )
             return ""
+
+    def _resolver_aparelho(self, comando: str, *, falar_resposta: bool) -> str | None:
+        """Pergunta na hora quando o mesmo comando existe no PC e na TV box."""
+        from core.banco_comandos import banco
+
+        if self._espera_aparelho is not None:
+            destino = banco().escolha(comando)
+            if destino:
+                plano = self._espera_aparelho
+                self._espera_aparelho = None
+                return self._executar_no_aparelho(
+                    destino, plano, comando, falar_resposta=falar_resposta
+                )
+            self._espera_aparelho = None
+        plano = banco().decidir(comando)
+        if plano is None:
+            return None
+        self._espera_aparelho = plano
+        msg = "No computador ou na TV box?"
+        self._falar_se_ativo(msg, falar_resposta=falar_resposta)
+        return msg
+
+    def _executar_no_aparelho(self, destino: str, plano, comando: str, *, falar_resposta: bool) -> str:
+        if destino == "ambos":
+            tv = self._executar_no_aparelho("tv", plano, comando, falar_resposta=falar_resposta)
+            pc = self._executar_no_aparelho("pc", plano, comando, falar_resposta=falar_resposta)
+            return f"{tv} {pc}".strip()
+        if destino == "tv":
+            from core.skills.tvbox import interpretar_tvbox
+
+            lido = interpretar_tvbox(getattr(plano, "comando", "") or comando)
+            params = lido["parametros"] if lido else plano.tv_params
+            ctx = self._contexto(comando, params, falar_resposta=falar_resposta)
+            return dispatch("tvbox", ctx) or ""
+        ctx = self._contexto(comando, {"acao": plano.pc_acao}, falar_resposta=falar_resposta)
+        return dispatch("comando_sistema", ctx) or ""
 
     def _oferecer_ajuda(self, *, falar_resposta: bool = True) -> str:
         msg = "O que posso fazer por você?"
@@ -217,6 +261,16 @@ class Assistente:
     def _processar_com_ia(self, comando: str, *, falar_resposta: bool = True) -> str:
         try:
             intencao = self.cerebro.detectar_intencao(comando)
+            if intencao.get("intent") == "nao_entendi":
+                self._falar_se_ativo(
+                    "Deixa eu confirmar esse comando.",
+                    falar_resposta=falar_resposta,
+                )
+                from core.ponte import pedir_analise
+
+                vindo = pedir_analise(comando)
+                if vindo:
+                    intencao = vindo
             intent = intencao.get("intent", "conversa")
             params = intencao.get("parametros", {}) or {}
             ctx = self._contexto(comando, params, falar_resposta=falar_resposta)
@@ -226,16 +280,18 @@ class Assistente:
 
             self.cerebro.aprendizado.registrar_desconhecido(comando)
             ctx_extra = ""
-            conhecimentos = self.conhecimento.buscar(comando, limite=3)
-            if conhecimentos:
-                ctx_extra = "\nInformação da minha base de conhecimento:\n" + "\n".join(
-                    f"- {c['titulo']}: {c['conteudo'][:300]}" for c in conhecimentos
-                )
-            visiveis = self.pc.programas_visiveis()
-            if visiveis:
-                ctx_extra += "\n[PROGRAMAS VISIVEIS NA TELA]\n" + "\n".join(
-                    f"- {p['nome']}" for p in visiveis[:20]
-                )
+            if len(comando) > 12:
+                conhecimentos = self.conhecimento.buscar(comando, limite=2)
+                if conhecimentos:
+                    ctx_extra = "\nInformação da minha base de conhecimento:\n" + "\n".join(
+                        f"- {c['titulo']}: {c['conteudo'][:180]}" for c in conhecimentos
+                    )
+            if any(p in comando for p in ("tela", "janela", "aberto", "programa", "rodando")):
+                visiveis = self.pc.programas_visiveis()
+                if visiveis:
+                    ctx_extra += "\n[PROGRAMAS VISIVEIS NA TELA]\n" + "\n".join(
+                        f"- {p['nome']}" for p in visiveis[:8]
+                    )
             resposta = intencao.get("resposta", "")
             if _tem_recusa(str(resposta)):
                 reclass = _reclassificar_como_sistema(comando)

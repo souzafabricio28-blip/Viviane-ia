@@ -91,7 +91,10 @@ def _tocar_musica(ctx: ActionContext) -> str:
 
 def _comando_sistema(ctx: ActionContext) -> str:
     acao = ctx.params.get("acao", "")
-    ctx.pc.executar_comando_sistema(acao)
+    if not ctx.pc.executar_comando_sistema(acao, ctx.comando):
+        if str(acao).lower().strip().startswith(("deslig", "desliga")):
+            return "Desligar o quê? Diga \"desligar o computador\" ou \"desligar em 30 minutos\"."
+        return f"Não reconheci a ação de sistema \"{acao}\". Nada foi executado."
     if acao == "listar processos":
         return ctx.pc.obter_processos()
     return f"{acao} executado."
@@ -346,6 +349,28 @@ def _smarthome_temperatura(ctx: ActionContext) -> str:
     return f"Não foi possível ajustar temperatura de {entity_id}"
 
 
+def _nao_entendi(ctx: ActionContext) -> str:
+    return "Passei esse comando para o Cursor e não tive resposta a tempo."
+
+
+def _rede_pc(ctx: ActionContext) -> str:
+    from core.skills.rede_pc import RedePc
+
+    alvo = str(ctx.params.get("alvo", "") or ctx.comando or "")
+    return RedePc().ligar(alvo)
+
+
+def _tvbox(ctx: ActionContext) -> str:
+    from core.skills.tvbox import TvBox
+
+    acao = str(ctx.params.get("acao", "status"))
+    vezes = int(ctx.params.get("vezes", 1) or 1)
+    valor = str(ctx.params.get("valor", "") or "")
+    tela_cheia = bool(ctx.params.get("tela_cheia"))
+    onde = str(ctx.params.get("onde", "") or "")
+    return TvBox().executar(acao, vezes=vezes, valor=valor, tela_cheia=tela_cheia, onde=onde)
+
+
 def _smarthome_cena(ctx: ActionContext) -> str:
     cena = ctx.params.get("cena", ctx.comando).lower()
     if "cinema" in cena or "filme" in cena:
@@ -546,6 +571,9 @@ HANDLERS: dict[str, Handler] = {
     "smarthome_brilho": _smarthome_brilho,
     "smarthome_temperatura": _smarthome_temperatura,
     "smarthome_cena": _smarthome_cena,
+    "tvbox": _tvbox,
+    "rede_pc": _rede_pc,
+    "nao_entendi": _nao_entendi,
     "volume_total": _volume_total,
     "info_hardware": _info_hardware,
     "matar_processo": _matar_processo,

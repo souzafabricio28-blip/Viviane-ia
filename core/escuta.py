@@ -25,6 +25,7 @@ _ALUCINACOES = (
     "amara.org", "legendas", "inscreva-se", "obrigado por assistir", "obrigada por assistir",
     "até a próxima", "ate a proxima", "tchau tchau", "música", "musica",
 )
+_NAO_E_NOME = frozenset({"vivida", "vivido", "vividas", "vividos", "vivios"})
 _APELIDOS_CHAMADA = frozenset({"oi", "ei", "ola", "olá", "hey", "ok", "e", "ai", "aí", "opa", "fala"})
 
 
@@ -38,7 +39,14 @@ def parece_nome(palavra: str, nome: str = "viviane") -> bool:
     p = _norm(palavra)
     if len(p) < 4:
         return False
-    return p == nome or SequenceMatcher(None, p, nome).ratio() >= 0.78
+    if p == nome:
+        return True
+    if p in _NAO_E_NOME:
+        return False
+    # O Whisper costuma cortar o nome: "Vivi", "Vivi a", "Vivian", "Viviani"...
+    if p.startswith("vivi") and len(p) <= 8 and p not in _NAO_E_NOME:
+        return True
+    return SequenceMatcher(None, p, nome).ratio() >= 0.74
 
 
 def extrair_chamada(texto: str, nome: str = "viviane") -> tuple[bool, str]:
@@ -50,10 +58,11 @@ def extrair_chamada(texto: str, nome: str = "viviane") -> tuple[bool, str]:
     palavras = texto.split()
     for i, palavra in enumerate(palavras):
         achou, usadas = False, 1
-        if parece_nome(palavra, nome):
-            achou = True
-        elif i + 1 < len(palavras) and parece_nome(palavra + palavras[i + 1], nome):
+        junto = _norm(palavra + palavras[i + 1]) if i + 1 < len(palavras) else ""
+        if junto and (junto == nome or SequenceMatcher(None, junto, nome).ratio() >= 0.9):
             achou, usadas = True, 2  # "Vivi Ane"
+        elif parece_nome(palavra, nome):
+            achou = True
         if not achou:
             continue
         resto = " ".join(palavras[i + usadas:]).lstrip(" ,.:;!?-–—")
@@ -61,10 +70,80 @@ def extrair_chamada(texto: str, nome: str = "viviane") -> tuple[bool, str]:
     return False, ""
 
 
+def ajustar_volume_microfone(percentual: int) -> str:
+    """Sobe o nível de entrada do microfone padrão do Windows (nunca abaixa) e tira o mudo.
+
+    Ganho analógico melhora a relação sinal/ruído; amplificar depois, no software, não.
+    """
+    if percentual <= 0:
+        return "ajuste desligado"
+    try:
+        from ctypes import POINTER, cast
+
+        from comtypes import CLSCTX_ALL
+        from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
+
+        mic = AudioUtilities.GetMicrophone()
+        iface = mic.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None)
+        vol = cast(iface, POINTER(IAudioEndpointVolume))
+        atual = vol.GetMasterVolumeLevelScalar()
+        alvo = min(1.0, percentual / 100)
+        if vol.GetMute():
+            vol.SetMute(0, None)
+        if atual < alvo:
+            vol.SetMasterVolumeLevelScalar(alvo, None)
+            return f"volume do microfone {atual:.0%} -> {alvo:.0%}"
+        return f"volume do microfone já em {atual:.0%}"
+    except Exception as exc:
+        return f"não consegui ajustar o volume do microfone: {exc}"
+
+
+_DORMIR = (
+    "pode descansar", "para de ouvir", "pare de ouvir", "pode dormir", "pode parar de ouvir",
+)
+
+
+def pede_pra_dormir(texto: str) -> bool:
+    t = texto.lower().strip()
+    return any(frase in t for frase in _DORMIR)
+
+
+def pede_standby(texto: str) -> bool:
+    """Standby fecha o microfone. Não basta esperar o nome de novo."""
+    t = (texto or "").lower()
+    t = t.replace("stand by", "standby").replace("estad by", "standby").replace("estande by", "standby")
+    return re.search(r"(?<![a-z])standby(?![a-z])", t) is not None
+
+
+def decidir_escuta(acordada: bool, texto: str, nome: str = "viviane") -> tuple[bool, str]:
+    """Uma chamada arma. Depois ela só espera comando, sem perguntar de novo.
+
+    Devolve (continua_acordada, acao). Ação é 'ignorar', 'armar', 'dormir', 'standby' ou o pedido.
+    """
+    chamou, resto = extrair_chamada(texto, nome)
+    if pede_standby(resto or texto):
+        return False, "standby"
+    if chamou:
+        pedido = resto if len(re.sub(r"[\W_]", "", resto)) >= 3 else ""
+        if pedido and pede_pra_dormir(pedido):
+            return False, "dormir"
+        if pedido:
+            return True, pedido
+        return True, "armar"
+    if not acordada:
+        return False, "ignorar"
+    if pede_pra_dormir(texto):
+        return False, "dormir"
+    return True, texto
+
+
 def eh_lixo(texto: str) -> bool:
     t = (texto or "").strip().lower()
     if len(re.sub(r"[\W_]", "", t)) < 2:
         return True
+    palavras = t.split()
+    if len(palavras) >= 8 and len(set(palavras)) / len(palavras) < 0.35:
+        return True  # "ele ele ele ele...": o Whisper travou em repetição
     return any(a in t for a in _ALUCINACOES)
 
 
@@ -89,7 +168,7 @@ class EscutaContinua:
         self._pausado = False
         self._thread: threading.Thread | None = None
         self._ruido = 60.0
-        self._conversa_ate = 0.0
+        self._acordada = False
         self.ultimo_erro = ""
 
     # ── controle ───────────────────────────────────────────────────────
@@ -112,8 +191,10 @@ class EscutaContinua:
         self._pausado = True
         self._drenar()
 
-    def retomar(self) -> None:
+    def retomar(self, *, acordada: bool = False) -> None:
         self._drenar()
+        if acordada:
+            self._acordada = True
         self._pausado = False
 
     # ── áudio ──────────────────────────────────────────────────────────
@@ -183,12 +264,17 @@ class EscutaContinua:
                 return np.concatenate(voz)
         return None
 
-    def _transcrever(self, audio: np.ndarray) -> str:
+    def _transcrever(self, audio: np.ndarray, *, preciso: bool = False) -> str:
+        """Rápido (detectar o nome) ou preciso (entender o pedido, modelo maior e vocabulário)."""
+        from core.settings import settings
         from core.transcricao import transcrever_audio
 
         try:
-            # Sem initial_prompt: com ruído o Whisper devolve o próprio prompt como se fosse fala.
-            return transcrever_audio(audio, prompt=None)
+            if not preciso:
+                # Sem initial_prompt: com ruído o Whisper devolve o próprio prompt como se fosse fala.
+                return transcrever_audio(audio, prompt=None, hotwords="Viviane")
+            # Em teste com voz ruidosa: small 94% de acerto, base 58%, tiny 75%. Dica de vocabulário não ajudou.
+            return transcrever_audio(audio, prompt=None, modelo=settings.whisper_model_comando)
         except Exception as exc:
             log.warning("Falha ao transcrever: %s", exc)
             self.ultimo_erro = str(exc)
@@ -199,14 +285,20 @@ class EscutaContinua:
     def _loop(self) -> None:
         import sounddevice as sd
 
+        from core.settings import settings
+        log.info("Microfone: %s", ajustar_volume_microfone(settings.mic_volume))
+
         while self._rodando:
+            if self._pausado:
+                time.sleep(0.2)
+                continue
             try:
                 with sd.InputStream(
                     samplerate=TAXA, channels=1, dtype="int16", blocksize=BLOCO,
                     callback=lambda indata, *_: self._fila.put(indata[:, 0].copy()),
                 ):
                     log.info("Microfone aberto, escutando por '%s'", self.nome)
-                    self.ao_estado("ouvindo")
+                    self.ao_estado("acordada" if self._acordada else "ouvindo")
                     self._ciclo()
             except Exception as exc:
                 self.ultimo_erro = str(exc)
@@ -230,10 +322,13 @@ class EscutaContinua:
 
             duracao = len(audio) / TAXA
             if falando or esta_falando():
-                # É provavelmente a própria voz dela; só interessa um "pare" curtinho.
+                # É provavelmente a própria voz dela; só interessa um "pare" ou "standby" curtinho.
                 if duracao > 2.5:
                     continue
                 texto = self._transcrever(audio)
+                if texto and pede_standby(texto):
+                    self._entrar_standby()
+                    return
                 if texto and eh_comando_parar(texto):
                     log.info("Pare por voz: %r", texto)
                     parar_fala()
@@ -244,39 +339,33 @@ class EscutaContinua:
             if not texto or eh_lixo(texto):
                 continue
 
-            chamou, resto = extrair_chamada(texto, self.nome)
-            em_conversa = time.time() < self._conversa_ate
-            if chamou:
-                if len(re.sub(r"[\W_]", "", resto)) >= 3:
-                    self._executar(resto)
-                else:
-                    self._chamar()
-            elif em_conversa:
-                self._executar(texto)
+            self._acordada, acao = decidir_escuta(self._acordada, texto, self.nome)
+            if acao == "ignorar":
+                continue
+            if acao == "armar":
+                log.info("Acordada. Os próximos pedidos não precisam do nome.")
+                self.ao_estado("acordada")
+                continue
+            if acao == "standby":
+                self._entrar_standby()
+                return
+            if acao == "dormir":
+                log.info("Voltou a esperar o nome.")
+                self.ao_estado("ouvindo")
+                continue
+            self._executar(self._refinar(audio, acao))
 
-    def _chamar(self) -> None:
-        """Ouviu só o nome: responde 'sim?' e escuta o pedido."""
-        self.ao_estado("chamada")
-        try:
-            self.ao_chamar()
-        except Exception as exc:
-            log.warning("Falha ao responder a chamada: %s", exc)
-        self._drenar()
-        time.sleep(0.25)
-        self._drenar()
-
-        audio = self._proximo_enunciado(espera_max=8.0, silencio_fim=0.9)
-        if audio is None:
-            self.ao_estado("ouvindo")
-            return
+    def _refinar(self, audio: np.ndarray, rascunho: str) -> str:
+        """Ouve o pedido de novo com o modelo maior; se falhar, fica com o rascunho."""
         self.ao_estado("transcrevendo")
-        texto = self._transcrever(audio)
-        if not texto or eh_lixo(texto):
-            self.ao_estado("ouvindo")
-            return
-        log.info("Pedido: %r", texto)
-        _, resto = extrair_chamada(texto, self.nome)
-        self._executar(resto if len(resto) >= 3 else texto)
+        melhor = self._transcrever(audio, preciso=True)
+        log.info("Refinado: %r (rascunho %r)", melhor, rascunho)
+        if not melhor or eh_lixo(melhor):
+            return rascunho
+        chamou, resto = extrair_chamada(melhor, self.nome)
+        if not chamou:
+            return melhor
+        return resto if len(re.sub(r"[\W_]", "", resto)) >= 3 else rascunho
 
     def _executar(self, texto: str) -> None:
         self.ao_estado("processando")
@@ -287,5 +376,15 @@ class EscutaContinua:
         self._drenar()
         time.sleep(0.3)
         self._drenar()
-        self._conversa_ate = time.time() + self.janela_conversa
-        self.ao_estado("ouvindo")
+        self._acordada = True
+        self.ao_estado("acordada")
+
+    def _entrar_standby(self) -> None:
+        """Para a fala e solta o microfone. O laço fecha o InputStream ao sair."""
+        from core.voice import parar_fala
+
+        log.info("Standby: microfone fechado.")
+        parar_fala()
+        self._acordada = False
+        self.pausar()
+        self.ao_estado("standby")

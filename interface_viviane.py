@@ -117,8 +117,8 @@ class HudCore(tk.Canvas):
         super().__init__(parent, width=size, height=size, bg=bg, highlightthickness=0, bd=0)
         self.nucleo = nucleo
         self.size = size
-        self._lats = list(range(-75, 90, 15))
-        self._lons = list(range(0, 360, 20))
+        self._lats = list(range(-60, 90, 30))
+        self._lons = list(range(0, 360, 40))
 
     @staticmethod
     def _rgb(rgb, f: float) -> str:
@@ -192,8 +192,8 @@ class HudCore(tk.Canvas):
         # Barras de voz
         if p > 0.14:
             r5 = s * 0.305
-            for i in range(72):
-                a = math.radians(i * 5)
+            for i in range(24):
+                a = math.radians(i * 15)
                 v = 0.25 + 0.75 * abs(math.sin(i * 0.85 + t * 9))
                 tam = s * 0.045 * min(1.0, p) * v
                 base = _PALETA_GLOBO[i % len(_PALETA_GLOBO)]
@@ -580,7 +580,8 @@ class VivianeApp(ctk.CTk):
             try:
                 self.after(0, lambda: self._set_status("Preparando reconhecimento de voz...", self.colors["warn"]))
                 from core.transcricao import pre_carregar
-                pre_carregar()
+                pre_carregar()  # rápido: detecta o nome
+                pre_carregar(settings.whisper_model_comando)  # preciso: entende o pedido
             except Exception as exc:
                 _log_error(str(exc), "pre_carregar_whisper")
                 self.after(0, lambda: self._set_status("Reconhecimento de voz indisponível", self.colors["danger"]))
@@ -592,15 +593,23 @@ class VivianeApp(ctk.CTk):
 
     def _escuta_estado(self, estado: str) -> None:
         mapa = {
-            "ouvindo": ("Ouvindo... diga Viviane", self.colors["success"]),
-            "chamada": ("Sim? Estou ouvindo", self.colors["accent"]),
+            "ouvindo": ("Diga Viviane uma vez", self.colors["success"]),
+            "acordada": ("Pode falar. Não precisa repetir o nome", self.colors["accent"]),
+            "chamada": ("Pode falar. Não precisa repetir o nome", self.colors["accent"]),
             "transcrevendo": ("Entendendo...", self.colors["warn"]),
             "sem_microfone": ("Microfone indisponível", self.colors["danger"]),
+            "standby": ("Standby. Microfone desligado", self.colors["muted"]),
         }
         if estado not in mapa:
             return
         texto, cor = mapa[estado]
-        self.after(0, lambda: None if self._busy else self._set_status(texto, cor))
+        def aplicar() -> None:
+            if not self._busy or estado == "standby":
+                self._set_status(texto, cor)
+            if estado == "standby":
+                self._add_message("Viviane", "Standby. Microfone desligado.", is_assistant=True)
+                self._atualizar_botao_voz()
+        self.after(0, aplicar)
 
     def _escuta_chamar(self) -> None:
         """Roda na thread da escuta: responde 'Sim, Fabricio. O que deseja?' e só volta ao terminar de falar."""
@@ -847,7 +856,7 @@ class VivianeApp(ctk.CTk):
             self._quadros = getattr(self, "_quadros", 0) + 1
             if self._quadros % 6 == 0:
                 self._atualizar_botao_voz()
-            self.after(45, self._animar_hud)
+            self.after(140, self._animar_hud)
         except Exception:
             pass
 
@@ -931,6 +940,19 @@ class VivianeApp(ctk.CTk):
             parar_tudo()
         except Exception as exc:
             _log_error(str(exc), "parar_fala")
+        self._atualizar_botao_voz()
+
+    def _voltar_do_standby(self) -> None:
+        """Digitou Viviane: liga o microfone de novo e fica esperando comando."""
+        if self.escuta is None:
+            self._iniciar_escuta()
+            if self.escuta is not None:
+                self.escuta._acordada = True
+            self._set_status("Pode falar. Não precisa repetir o nome", self.colors["accent"])
+            self._atualizar_botao_voz()
+            return
+        self.escuta.retomar(acordada=True)
+        self._set_status("Pode falar. Não precisa repetir o nome", self.colors["accent"])
         self._atualizar_botao_voz()
 
     def _escape(self) -> None:
@@ -1075,6 +1097,32 @@ class VivianeApp(ctk.CTk):
             return
 
         from core.actions.atalhos import eh_comando_parar
+        from core.escuta import pede_standby
+        if pede_standby(texto):
+            self._parar_fala()
+            if self.escuta is not None:
+                self.escuta.pausar()
+            if limpar_entrada:
+                self._clear_input()
+            self._add_message("Você", texto, is_user=True)
+            self._add_message("Viviane", "Standby. Microfone desligado.", is_assistant=True)
+            self._set_status("Standby. Microfone desligado", self.colors["muted"])
+            self._atualizar_botao_voz()
+            terminar()
+            return
+        from core.escuta import extrair_chamada
+        chamou, resto = extrair_chamada(texto)
+        if chamou and (self.escuta is None or not self.escuta.ligado or not resto):
+            self._voltar_do_standby()
+            if not resto:
+                if limpar_entrada:
+                    self._clear_input()
+                self._add_message("Você", texto, is_user=True)
+                self._add_message("Viviane", "Voltei. Pode falar.", is_assistant=True)
+                self._falar_texto("Voltei.")
+                terminar()
+                return
+            texto = resto
         if eh_comando_parar(texto):
             self._parar_fala()
             if limpar_entrada:

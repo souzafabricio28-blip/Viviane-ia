@@ -143,10 +143,16 @@ def _match_cumprimento(c: str) -> dict | None:
 
 
 def _match_shutdown_timer(c: str) -> dict | None:
-    if "desligar" in c and any(p in c for p in (" em ", " daqui ")):
+    verbo = _re.search(r"\bdeslig(?:a|ue|ar)\b", c)
+    if not verbo:
+        return None
+    if any(p in c for p in (" em ", " daqui ")):
         nums = _re.findall(r"(\d+)", c)
         if nums:
             return {"intent": "comando_sistema", "parametros": {"acao": f"desligar em {nums[0]} minutos"}}
+    # "desliga o PC", "desligue o computador": só desliga a máquina se ela for citada
+    # (senão "desliga a luz" desligaria o PC).
+    if _re.search(r"\b(pc|computador|maquina|notebook)\b", c):
         return {"intent": "comando_sistema", "parametros": {"acao": "desligar pc"}}
     return None
 
@@ -154,6 +160,29 @@ def _match_shutdown_timer(c: str) -> dict | None:
 def _match_sistema_controle(c: str) -> dict | None:
     # Ordem import: checar primeiro os específicos
     acoes = [
+        (["desligar o monitor", "desligar monitor", "apagar o monitor", "apagar monitor", "apagar a tela"], "desligar monitor"),
+        (["sair da tela cheia", "sair de tela cheia"], "sair tela cheia"),
+        (["tela cheia", "fullscreen", "modo tela cheia", "colocar em tela cheia"], "tela cheia"),
+        (["minimizar a janela", "minimizar janela", "minimiza a janela", "minimiza essa janela"], "minimizar janela"),
+        (["restaurar a janela", "restaurar janela", "restaura a janela", "restaurar a tela"], "restaurar janela"),
+        (["esvaziar a lixeira", "esvaziar lixeira", "esvazia a lixeira", "limpar a lixeira", "limpar lixeira"], "esvaziar lixeira"),
+        (["encaixar a esquerda", "encaixar na esquerda", "janela a esquerda", "janela à esquerda"], "encaixar esquerda"),
+        (["encaixar a direita", "encaixar na direita", "janela a direita", "janela à direita"], "encaixar direita"),
+        (["visao de tarefas", "visão de tarefas", "task view"], "visao de tarefas"),
+        (["ferramenta de recorte", "recorte da tela", "captura de recorte"], "recorte"),
+        (["recortar", "recorta isso"], "recortar"),
+        (["copiar", "copia isso", "copie"], "copiar"),
+        (["colar", "cola isso", "cole aqui"], "colar"),
+        (["desfazer", "desfaz"], "desfazer"),
+        (["refazer", "refaz"], "refazer"),
+        (["selecionar tudo", "seleciona tudo"], "selecionar tudo"),
+        (["salvar o arquivo", "salva o arquivo", "salvar arquivo", "salve o arquivo"], "salvar"),
+        (["imprimir", "imprime"], "imprimir"),
+        (["nova aba", "abrir nova aba"], "nova aba"),
+        (["atualizar a pagina", "recarregar a pagina", "recarregar a página"], "atualizar pagina"),
+        (["aumentar o zoom", "aproxima o zoom"], "aumentar zoom"),
+        (["diminuir o zoom", "afasta o zoom"], "diminuir zoom"),
+        (["ativar o som", "desmutar", "tirar do mudo", "ativa o som"], "ativar som"),
         (["desligar pc", "desligar computador", "desligar o pc"], "desligar pc"),
         (["bloquear pc", "bloquear computador", "trancar pc", "bloquear tela"], "bloquear"),
         (["reiniciar"], "reiniciar"),
@@ -162,6 +191,7 @@ def _match_sistema_controle(c: str) -> dict | None:
         (["mutar", "silenciar", "sem som", "mudo", "muta"], "mutar"),
         (["print", "capturar tela", "tirar print", "screenshot", "foto da tela", "tira print"], "print"),
         (["minimizar tudo", "mostrar area de trabalho", "mostrar área de trabalho", "limpar tela", "minimiza tudo"], "minimizar tudo"),
+        (["maximizar a tela", "maximizar tela", "maximize a tela", "maximize tela", "maximiza a tela", "maximizar a janela", "maximizar janela"], "maximizar janela"),
         (["fechar janela", "fechar programa", "fechar"], "fechar janela"),
         (["pausar", "pausa", "parar musica", "play pause", "para a musica"], "pausar"),
         (["proxima musica", "proxima faixa", "pular musica", "avançar", "avancar", "próxima", "proxima"], "proxima"),
@@ -343,7 +373,55 @@ _HANDLERS_COMPLEXOS = [
 
 # Handlers que devem rodar ANTES das regras YAML de prefixo genérico
 # (evitam que "executar X" seja classificado como abrir_programa)
+def _match_ativar_som(c: str) -> dict | None:
+    """'ativar o som' não pode cair no prefixo 'ativar ' (que troca de janela)."""
+    if any(p in c for p in ("ativar o som", "ativar som", "desmutar", "tirar do mudo", "ativa o som")):
+        return {"intent": "comando_sistema", "parametros": {"acao": "ativar som"}}
+    return None
+
+
+def _match_nova_aba(c: str) -> dict | None:
+    """'abrir nova aba' não pode cair no prefixo genérico 'abrir'."""
+    if "nova aba" in c:
+        return {"intent": "comando_sistema", "parametros": {"acao": "nova aba"}}
+    return None
+
+
+def _match_tvbox(c: str) -> dict | None:
+    from core.skills.tvbox import interpretar_tvbox
+
+    return interpretar_tvbox(c)
+
+
+def _match_rede_pc(c: str) -> dict | None:
+    from core.skills.rede_pc import interpretar_rede
+
+    return interpretar_rede(c)
+
+
+def _match_tela_pc(c: str) -> dict | None:
+    """A tela deste PC. A da TV continua no comando da caixa."""
+    if any(marca in c for marca in ("tv box", "tvbox", " na tv", " da tv", " a tv", "caixa", "rpc")):
+        return None
+    frases = (
+        "o que esta na tela", "o que esta na minha tela", "o que tem na tela",
+        "o que tem na minha tela", "o que aparece na tela",
+        "o que ta na tela", "analisa a tela", "analise a tela", "analisar a tela",
+        "olha a tela", "olhe a tela", "veja a tela", "le a tela", "ler a tela",
+        "o que esta aberto", "o que esta sendo executado", "o que esta rodando",
+        "o que ta sendo executado", "o que ta aberto",
+    )
+    if any(frase in c for frase in frases):
+        return {"intent": "analisar_ecra", "parametros": {"pergunta": c}}
+    return None
+
+
 _HANDLERS_PRE_YAML = [
+    _match_tvbox,
+    _match_rede_pc,
+    _match_tela_pc,
+    _match_ativar_som,
+    _match_nova_aba,
     _match_executar_cmd,
     _match_abrir_pasta,
     _match_controle_servico,
@@ -351,15 +429,38 @@ _HANDLERS_PRE_YAML = [
 ]
 
 
+_ORDEM = _re.compile(
+    r"\b(?:abr\w+|fech\w+|lig\w+|deslig\w+|paus\w+|pare|parar|"
+    r"aument\w+|dimin\w+|coloc\w+|toca|toque|tocar|execut\w+|reinic\w+|"
+    r"mut\w+|volume|mudo)\b"
+)
+_PERGUNTA = _re.compile(
+    r"\b(?:o que|qual|quais|como|por que|porque|quem|quando|onde|"
+    r"me fala|me conta|me explica|me diz)\b|\?"
+)
+
+
+def comando_sem_regra(comando: str) -> bool:
+    """Frase que não é pergunta. Se nenhuma regra pegou, vai para o Cursor."""
+    c = _normalize((comando or "").lower())
+    if _PERGUNTA.search(c):
+        return False
+    return True
+
+
+def e_pedido_de_acao(comando: str) -> bool:
+    """Ordem para fazer algo. Pergunta continua sendo conversa."""
+    c = _normalize((comando or "").lower())
+    if _PERGUNTA.search(c):
+        return False
+    return _ORDEM.search(c) is not None
+
+
 def detectar(comando: str, aprendidos: dict[str, dict] | None = None) -> dict | None:
     """Tenta detectar intencao do comando. Retorna dict ou None se nada encaixar."""
     c = _normalize(comando.lower().strip())
 
-    # 1. Comandos aprendidos (memoria)
-    if aprendidos and c in aprendidos:
-        return dict(aprendidos[c])
-
-    # 2. Handlers críticos antes das regras YAML (evita conflito de prefixos)
+    # Regra real primeiro. Frase decorada não pode tapar TV, PC ou rede.
     for handler in _HANDLERS_PRE_YAML:
         resultado = handler(c)
         if resultado:
@@ -384,6 +485,11 @@ def detectar(comando: str, aprendidos: dict[str, dict] | None = None) -> dict | 
         resultado = handler(c)
         if resultado:
             return resultado
+
+    if aprendidos and c in aprendidos:
+        item = dict(aprendidos[c])
+        if item.get("intent") not in (None, "", "conversa"):
+            return item
 
     return None
 

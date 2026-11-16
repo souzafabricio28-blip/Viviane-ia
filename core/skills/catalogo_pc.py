@@ -97,12 +97,18 @@ def montar_catalogo() -> list[tuple[str, str, str]]:
         ),
         (
             "Janelas e programas abertos",
-            "Gerenciar janelas: 'minimizar tudo' ou 'mostrar área de trabalho', 'fechar janela', "
+            "Gerenciar janelas: 'maximizar a tela', 'minimizar a janela', 'restaurar a janela', "
+            "'tela cheia', 'sair da tela cheia', 'encaixar à esquerda/direita', 'visão de tarefas', "
+            "'minimizar tudo' ou 'mostrar área de trabalho', 'fechar janela', "
             "'fechar aba', 'alternar janela', 'alternar para <nome>', 'fechar a janela <nome>'. "
+            "Edição: 'copiar', 'colar', 'recortar', 'desfazer', 'refazer', 'selecionar tudo', "
+            "'salvar o arquivo', 'imprimir', 'nova aba'. "
+            "PC: 'esvaziar a lixeira', 'abrir a lixeira', 'desligar o monitor', 'recorte da tela', "
+            "'ativar o som'. "
             "Consultar: 'listar janelas', 'quais programas estão abertos' (agrupados por monitor), "
-            "'o <programa> está aberto?' e 'o que tem na minha tela' (analiso a tela por imagem).",
+            "'o <programa> está aberto?' e 'o que está na tela' (eu leio a janela da frente e o texto da tela).",
             "janelas, minimizar tudo, fechar janela, alternar janela, programas abertos, monitor, "
-            "tela, aba, o que está aberto, analisar tela",
+            "tela, aba, o que está aberto, analisar tela, o que está na tela, o que está sendo executado",
         ),
         (
             "Print, webcam e gravação de tela",
@@ -153,10 +159,38 @@ def montar_catalogo() -> list[tuple[str, str, str]]:
             "powershell, cmd, terminal, executar comando, rodar comando, prompt, script, shell",
         ),
         (
+            "Computador da rede",
+            "Eu ligo o ASUS DESKTOP-11Q2L4U, em 192.168.2.105, com o mesmo pacote de "
+            "Wake-on-LAN usado daqui. Diga 'ligar o pc', 'ligar o computador da rede' ou "
+            "'ligar o asus'. Se ele já estiver ligado, eu aviso. Desligar este computador "
+            "continua sendo 'desligar o pc'. A TV box não liga por esse pacote.",
+            "ligar o pc, ligar o computador, asus, desktop, wake on lan, pc da rede",
+        ),
+        (
+            "TV box",
+            "Volume, mudo, minimizar, voltar, avançar, play, pausa, zoom e tela cheia "
+            "existem nos dois. Eu pergunto: no computador ou na TV box? "
+            "Se a frase já disser 'na tv' ou 'no pc', eu executo direto. "
+            "O controle inteiro: setas, ok, voltar, início, menu, mouse, volume, mudo, play, "
+            "avançar, voltar rápido, canal, página, números ('canal 15 na tv'), "
+            "apagar letra, configurações, aplicativos, busca, info, legenda, áudio, guia, "
+            "vermelho, verde, amarelo, azul, zoom, favorito, ajuda, filmes, tela cheia e print. "
+            "Eu leio a tela: 'o que está na tela da tv'. "
+            "Tem dois YouTube: o do Brave e o do aparelho. Eu olho qual está na tela e fico nele. "
+            "Dá para escolher: 'no Brave' ou 'no YouTube do aparelho'. "
+            "Se você disser 'executar o pica pau em tela cheia', eu acho esse vídeo na tela e abro em tela cheia. "
+            "'power na tv' só apaga ou acende a imagem. 'desligar a tv box' desliga de vez. "
+            "Apps: YouTube, Brave, Netflix, Kodi, Stone TV, Chrome e espelhamento.",
+            "tv box, tvbox, rpc, controle, ok na tv, mudo, mouse, netflix na tv, canal, seta",
+        ),
+        (
             "Controle da própria Viviane",
             "'pare' ou 'cala a boca' interrompe minha fala (também o botão PARAR ou a tecla Esc). "
-            "Com o microfone ligado, diga 'Viviane' e depois o pedido. O botão da esquerda liga e "
-            "desliga o microfone. 'desligar a viviane' ou 'desligar o assistente' fecha o programa. "
+            "'standby' me para e desliga o microfone. Digite Viviane para eu voltar e ligar o microfone. "
+            "Diga 'Viviane' uma vez. Eu fico acordada e os próximos pedidos não precisam do nome, "
+            "nem de eu perguntar o comando. 'pode descansar' me faz esperar o nome de novo. "
+            "O botão da esquerda liga e desliga o microfone. "
+            "'desligar a viviane' ou 'desligar o assistente' fecha o programa. "
             "Para desligar o computador use os comandos de energia.",
             "parar, pare, calar, microfone, wake word, viviane, desligar assistente, desligar viviane, esc",
         ),

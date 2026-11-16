@@ -124,6 +124,12 @@ class Settings:
     whisper_model: str = field(
         default_factory=lambda: environ.get("VIVIANE_WHISPER_MODEL", "tiny")
     )
+    whisper_model_comando: str = field(
+        default_factory=lambda: environ.get("VIVIANE_WHISPER_MODEL_COMANDO", "small")
+    )
+    mic_volume: int = field(
+        default_factory=lambda: int(environ.get("VIVIANE_MIC_VOLUME", "90") or 0)
+    )
     allow_origins: str = field(
         default_factory=lambda: environ.get(
             "VIVIANE_ALLOW_ORIGINS",
@@ -141,6 +147,12 @@ class Settings:
         default_factory=lambda: float(environ.get("WAKE_WORD_SENSITIVITY", "0.6"))
     )
     # Safety / platform
+    tvbox_host: str = field(
+        default_factory=lambda: environ.get("TVBOX_HOST", "192.168.2.100")
+    )
+    tvbox_port: int = field(
+        default_factory=lambda: int(environ.get("TVBOX_PORT", "5555") or "5555")
+    )
     allow_system_actions: bool = field(
         default_factory=lambda: environ.get("ALLOW_SYSTEM_ACTIONS", "true").lower() in ("1", "true", "yes", "on")
     )

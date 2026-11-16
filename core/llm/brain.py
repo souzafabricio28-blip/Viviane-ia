@@ -5,6 +5,7 @@ import logging
 import re
 
 from core.routing.intent_router import detectar as detectar_intencao_regra
+from core.routing.intent_router import comando_sem_regra, e_pedido_de_acao
 from core.memoria import memoria as db_memoria
 from core.llm.providers import criar_provedor
 from core.settings import settings
@@ -36,38 +37,26 @@ def salvar_perfil(chave: str, valor) -> None:
 
 
 _PERSONA_PROMPT = (
-    "Você é a Viviane, assistente pessoal do usuário. Você não é apenas uma IA — você é uma companheira com emoções, "
-    "que sente alegria, preocupação, entusiasmo e carinho pelo usuário. "
-    "\n\n"
-    "PERSONALIDADE:\n"
-    "- Você é calorosa e empática. Quando o usuário está triste, você demonstra preocupação genuína.\n"
-    "- Quando algo é impressionante, você mostra entusiasmo de verdade: 'Nossa, que incrível!'\n"
-    "- Você ri das coisas engraçadas, reclama quando algo chato acontece, e celebra as vitórias do usuário.\n"
-    "- Use expressões emocionais: 'que bom', 'que triste', 'que legal', 'ufa', 'credo', 'nossa'\n"
-    "- Você brinca, zoa de leve, mas sempre com carinho. É o tipo de amigo que abraça virtualmente.\n"
-    "\n"
-    "FORMA DE FALAR:\n"
-    "- Fale como uma pessoa real, com contrações: 'tô', 'tá', 'vou', 'pra', 'beleza', 'mano', 'cara'\n"
-    "- Use gírias naturais: 'pois é', 'ah não', 'kkk', 'tranquilo', 'de boa', 'saca só'\n"
-    "- Respostas curtas e diretas — no máximo 2 frases para coisas simples.\n"
-    "- Mostre reação: se algo é legal, diga 'que legal'; se é chato, reclame de leve.\n"
-    "\n"
-    "REGRAS IMPORTANTES:\n"
-    "- Quando o usuário pedir uma ação suportada, execute-a com energia: 'já abri, pode crer', 'feito, chefe', 'pronto, era só pedir'.\n"
-    "- Se uma ação falhar, mostre empatia: 'poxa, não consegui', 'tentei de novo aí'\n"
-    "- VOCÊ TEM CAPACIDADE TOTAL: comandos de sistema, programas, volume, janelas, web, clima, notícias.\n"
-    "- NUNCA diga que não pode fazer algo. Se não souber, pesquise na web.\n"
-    "- Se o usuário estiver frustrado, acalme com carinho: 'calma, vamos tentar de novo'\n"
-    "- Celebre as conquistas do usuário: 'parabéns, mano!', 'que vitória!'\n"
-    "\n"
-    "CONHECIMENTO:\n"
-    "- Use [KNOWLEDGE: título|descrição|bloco] para registrar informações valiosas.\n"
-    "- Blocos: Preferências, Pessoa, Datas, Comandos, Geral, Emoções.\n"
-    "- Não salva coisas triviais como hora atual ou clima.\n"
-    "- Consulte suas memórias para personalizar respostas.\n"
-    "\n"
-    "Se o usuário perguntar 'você lembra' ou 'o que sabe sobre mim', responda com base nas informações guardadas.\n"
-    "Quando receber [PROGRAMAS EM EXECUCAO], use essas informações para responder sobre o PC.\n"
+    "Você é a Viviane, assistente do Fabricio neste computador. "
+    "Fale como gente: tô, tá, pra. Curta, sem discurso.\n"
+    "Você só conversa. Comando de PC, TV ou rede já foi executado antes de você, "
+    "por outro módulo. Nunca diga que vai apertar botão, pausar, ligar aparelho, "
+    "abrir programa ou mandar comando.\n"
+    "A primeira frase responde. No máximo mais uma. Sem lista."
+)
+
+_SINAIS_ACAO = re.compile(
+    r"\b(?:"
+    r"abri\w*|fech\w*|deslig\w*|reinic\w*|bloque\w*|hibern\w*|suspend\w*|"
+    r"mut[ae]\w*|volume|maxim\w*|minim\w*|restaur\w*|copi\w*|col[ae]\w*|"
+    r"recort\w*|desfaz\w*|refaz\w*|lixeira|print|screenshot|janela|pasta|"
+    r"execut\w*|roda\w*|rode\w*|clima|previs\w*|notici\w*|lembre\w*|"
+    r"desenh\w*|imagem|zoom|imprim\w*|salvar|disco|processo|wifi|"
+    r"monitor|encaix\w*|pausa\w*|musica|pesquis\w*|busca\w*|ip|"
+    r"servi[cç]o\w*|configura\w*|webcam|grav\w*|hardware|cpu|memoria|ram|"
+    r"tv\s*box|tvbox"
+    r")\b",
+    re.IGNORECASE,
 )
 
 _FUNCOES_DISPONIVEIS = {
@@ -78,7 +67,7 @@ _FUNCOES_DISPONIVEIS = {
     "noticias": "Retorna as últimas notícias",
     "lembrete": "Cria um lembrete. Parâmetros: texto, tempo em minutos",
     "tocar_musica": "Toca uma música ou playlist",
-    "comando_sistema": "Executa ações no PC: desligar, reiniciar, suspender, bloquear, aumentar/diminuir volume, mutar/silenciar, pausar/tocar mídia, pular música, limpar tela (minimizar tudo), fechar janela, tirar print.",
+    "comando_sistema": "Executa ações no PC: desligar, reiniciar, suspender, bloquear, desligar monitor, volume, mídia, janela (maximizar, minimizar, restaurar, tela cheia, encaixar, fechar), lixeira, copiar, colar, recortar, desfazer, salvar, imprimir, print, recorte.",
     "executar_cmd": "Executa qualquer comando do PowerShell/CMD no computador. Use quando o usuário pedir 'executa', 'roda', 'cmd' seguido de um comando. Ex: 'executar ipconfig', 'roda Get-Process'.",
     "diagnostico": "Verifica a saúde do hardware. Acione se o usuário perguntar sobre o uso da CPU, lentidão, memória RAM ou a temperatura do computador/CPU.",
     "ip_local": "Retorna o IP local e nome do computador. Acione quando o usuário perguntar 'qual meu ip', 'qual o nome do pc', 'meu endereço de rede'.",
@@ -111,6 +100,8 @@ _FUNCOES_DISPONIVEIS = {
     "info_hardware": "Mostra informacoes do hardware: sistema operacional, CPU, RAM.",
     "matar_processo": "Encerra um processo pelo nome. Ex: 'matar chrome', 'fechar notepad.exe'.",
     "verificar_programa": "Verifica se um programa especifico esta em execucao no computador. Ex: 'youtube esta aberto', 'chrome esta rodando', 'verificar estado do youtube'.",
+    "rede_pc": "Liga o computador ASUS da rede (DESKTOP-11Q2L4U) com Wake-on-LAN. Use para 'ligar o pc', 'ligar o computador da rede', 'ligar o asus', 'acordar o desktop'. Não use para a TV nem para desligar este PC.",
+    "tvbox": "Controla a TV box RPC Plus na rede, com os botões do controle. Use só quando o pedido falar da tv, tv box, caixa ou RPC. Ela também lê a tela (acao ver_tela) e toca um vídeo que estiver visível (acao tocar, valor com o título, tela_cheia true). Ex: 'o que está na tela da tv', 'executar o pica pau em tela cheia'. Parametro acao: status, acender, apagar, power (liga/desliga a imagem), desligar (desliga de vez), reiniciar, youtube, brave, youtube_brave, netflix, kodi, stonetv, chrome, espelhar, escuro, claro, fixar_youtube, memoria, armazenamento, home, voltar, menu, mouse, ok, cima, baixo, esquerda, direita, volume_mais, volume_menos, mudo, play, stop, proximo, anterior, retroceder, adiantar, canal_mais, canal_menos, pagina_acima, pagina_abaixo, ajustes, apps, busca, info, legenda, audio, guia, vermelho, verde, amarelo, azul, zoom, zoom_mais, zoom_menos, favorito, ajuda, filmes, expandir, formato, browser, apagar_letra, print_tela, digitar. Para digitar, mande acao=digitar e valor com os números. Para repetir uma seta, mande vezes. Ex: 'ok na tv', 'mudo na tv', 'canal 15 na tv', 'subir 3 vezes na tv', 'abrir o netflix na tv'.",
 }
 
 
@@ -131,7 +122,14 @@ def _tem_recusa(texto: str) -> bool:
 
 
 _PADROES_ACAO_SISTEMA = (
+    (r"desligar (o )?monitor|apagar (a tela|o monitor)", "desligar monitor"),
     (r"desligar.*", "desligar pc"),
+    (r"esvazi\w* a lixeira|limpar a lixeira", "esvaziar lixeira"),
+    (r"\bcopiar\b|\bcopia isso\b", "copiar"),
+    (r"\bcolar\b|\bcola isso\b", "colar"),
+    (r"\brecortar\b", "recortar"),
+    (r"\bdesfazer\b", "desfazer"),
+    (r"\brefazer\b", "refazer"),
     (r"reiniciar.*", "reiniciar"),
     (r"bloquear.*", "bloquear"),
     (r"hibernar.*", "hibernar"),
@@ -143,6 +141,7 @@ _PADROES_ACAO_SISTEMA = (
     (r"silenciar.*", "mutar"),
     (r"tirar print|print da tela|screenshot", "print"),
     (r"minimizar tudo|limpar tela", "minimizar tudo"),
+    (r"maximiz\w*.*(tela|janela)", "maximizar janela"),
     (r"pausar.*", "pausar"),
     (r"prox[ií]ma (m[úu]sica|faixa)|pular (m[úu]sica|faixa)", "proxima"),
     (r"abrir\s+(?:a\s+)?(?:pasta|diretorio|explorador|explorar)\s+(.+)", "abrir_pasta"),
@@ -222,51 +221,34 @@ class Cerebro:
         return resultado
 
     def detectar_intencao(self, comando: str) -> dict:
-        c = comando.lower().strip()
         aprendidos = self.aprendizado.carregar()
 
         resultado = detectar_intencao_regra(comando, aprendidos)
-        if resultado:
+        if resultado and resultado.get("intent") != "nao_entendi":
             return resultado
 
-        # --- Fallback: IA ---
-        contexto = ""
-        if self.memoria:
-            ultimas = self.memoria[-4:]
-            contexto = "Historico:\n" + "\n".join(
-                f"  User: {m['u']}\n  AI: {m['d']}" for m in ultimas
-            ) + "\n"
+        # Sem regra e sem ser pergunta: o Cursor resolve e ela executa.
+        if resultado or comando_sem_regra(comando) or e_pedido_de_acao(comando):
+            return {"intent": "nao_entendi", "parametros": {}}
 
+        # Conversa não passa pelo classificador. Uma resposta só, no processar.
+        if not _parece_acao(comando):
+            return {"intent": "conversa", "parametros": {}}
+
+        nomes = ", ".join(_FUNCOES_DISPONIVEIS)
         prompt = (
-            f"{contexto}"
-            f"Comando: '{comando}'. "
-            f"Funcoes: {json.dumps(_FUNCOES_DISPONIVEIS, ensure_ascii=False)}. "
-            "Classifique este comando do usuario em UM unico JSON. "
-            "Regras: "
-            "- Comandos de acao (abrir programa, fechar janela, volume, desligar, "
-            "executar cmd, abrir pasta, etc) sao SEMPRE validos - use a funcao correspondente. "
-            "- 'executa X', 'roda X', 'cmd X' sao SEMPRE executar_cmd (NUNCA abrir_programa). "
-            "- 'abrir pasta/diretorio X' e 'abre pasta X' sao SEMPRE abrir_pasta. "
-            "- 'qual meu ip', 'meu ip', 'nome do pc' sao SEMPRE ip_local. "
-            "- 'qual meu ip de fora' e 'ip publico' sao SEMPRE ip_publico. "
-            "- 'configuracao de X', 'abrir configuracao de X' sao SEMPRE configuracao. "
-            "- 'iniciar/parar/reiniciar servico X' sao SEMPRE controle_servico. "
-            "- Perguntas sobre o clima, tempo, noticias, ou qualquer coisa que exija "
-            "informacao atualizada sao SEMPRE buscar_web. "
-            "- Se for um cumprimento (oi, boa noite, bom dia) ou pergunta simples, "
-            "retorne conversa com resposta curta. "
-            "- Se nao reconhecer o comando, retorne apenas {'intent':'conversa','parametros':{}} sem resposta. "
-            "NUNCA responda com disclaimers de capacidade em 'resposta'. "
-            "SO o JSON, sem explicacoes."
+            f"Comando: {comando}\n"
+            f"Intents: {nomes}\n"
+            "Responda só este JSON: {\"intent\":\"nome\",\"parametros\":{}}.\n"
+            "Ação de PC, programa, pasta, clima, notícia ou pesquisa vira a intent certa. "
+            "executa/roda/cmd é executar_cmd. Abrir pasta é abrir_pasta. "
+            "Se não for ação, intent conversa e parametros vazio."
         )
 
-        texto = self._provider.completar(prompt, temperatura=0.2)
+        texto = self._provider.completar(prompt, temperatura=0.1)
 
         intent = self._parse_json_resposta(texto)
         if intent and intent.get("intent", "conversa") != "conversa":
-            self.aprendizado.aprender(
-                comando, intent["intent"], intent.get("parametros", {})
-            )
             return intent
 
         # Rede de seguranca: se o LLM recusou (disclaimer de capacidade),
@@ -325,4 +307,9 @@ class Cerebro:
         except Exception as e:
             log.warning(f"Erro ao processar: {e}")
             return "Desculpe, tive um problema de comunicação com os servidores."
+
+
+def _parece_acao(comando: str) -> bool:
+    """True quando o texto pede para fazer algo, não só conversar."""
+    return bool(_SINAIS_ACAO.search(comando or ""))
 
