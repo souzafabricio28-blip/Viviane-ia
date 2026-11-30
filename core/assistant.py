@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import re
 import threading
 import time
 
@@ -13,7 +12,7 @@ from core.actions.dispatch import dispatch
 from core.conhecimento import BaseConhecimento
 from core.skills.catalogo_pc import registrar_comandos_pc
 from core.conversa import registrar
-from core.llm.brain import Cerebro, _reclassificar_como_sistema, _tem_recusa
+from core.llm.brain import Cerebro
 from core.memoria import memoria as db_memoria
 from core.nucleus import nucleo
 from core.settings import settings
@@ -24,7 +23,6 @@ from core.skills.noticias import Noticias
 from core.skills.pc_control import ControladorPC
 from core.skills.sistema import InfoSistema
 from core.skills.wake_word import wake_word_manager
-from core.skills.saber import saber
 from core.voice import GravadorVoz, falar
 
 log = logging.getLogger("Viviane")
@@ -62,6 +60,13 @@ class Assistente:
         )
         self._ultima_varredura: list[dict] = []
         self._espera_aparelho = None
+        self._destino_fixo = None
+        try:
+            from core.skills.tvbox import manter_conexao
+
+            manter_conexao()
+        except Exception as exc:
+            log.debug("TV box sem conexao permanente: %s", exc)
         try:
             nucleo.initialize()
         except Exception as exc:
@@ -149,13 +154,6 @@ class Assistente:
                 parar_tudo()
                 return "Parei de falar."
 
-            aparelho = self._resolver_aparelho(
-                comando_processar, falar_resposta=falar_resposta
-            )
-            if aparelho is not None:
-                log.info("Aparelho: %s", aparelho[:80])
-                return aparelho
-
             if not comando_processar:
                 return self._oferecer_ajuda(falar_resposta=falar_resposta)
 
@@ -210,8 +208,14 @@ class Assistente:
         if destino == "tv":
             from core.skills.tvbox import interpretar_tvbox
 
-            lido = interpretar_tvbox(getattr(plano, "comando", "") or comando)
-            params = lido["parametros"] if lido else plano.tv_params
+            original = getattr(plano, "comando", "") or comando
+            lido = interpretar_tvbox(original)
+            acao = (lido or {}).get("parametros", {}).get("acao")
+            if lido and acao not in ("status", "conectado"):
+                params = lido["parametros"]
+            else:
+                params = plano.tv_params
+            self._destino_fixo = "tv"
             ctx = self._contexto(comando, params, falar_resposta=falar_resposta)
             return dispatch("tvbox", ctx) or ""
         ctx = self._contexto(comando, {"acao": plano.pc_acao}, falar_resposta=falar_resposta)
@@ -260,68 +264,9 @@ class Assistente:
 
     def _processar_com_ia(self, comando: str, *, falar_resposta: bool = True) -> str:
         try:
-            intencao = self.cerebro.detectar_intencao(comando)
-            if intencao.get("intent") == "nao_entendi":
-                self._falar_se_ativo(
-                    "Deixa eu confirmar esse comando.",
-                    falar_resposta=falar_resposta,
-                )
-                from core.ponte import pedir_analise
+            from core.blocos import atender
 
-                vindo = pedir_analise(comando)
-                if vindo:
-                    intencao = vindo
-            intent = intencao.get("intent", "conversa")
-            params = intencao.get("parametros", {}) or {}
-            ctx = self._contexto(comando, params, falar_resposta=falar_resposta)
-            acao = dispatch(intent, ctx)
-            if acao is not None:
-                return acao
-
-            self.cerebro.aprendizado.registrar_desconhecido(comando)
-            ctx_extra = ""
-            if len(comando) > 12:
-                conhecimentos = self.conhecimento.buscar(comando, limite=2)
-                if conhecimentos:
-                    ctx_extra = "\nInformação da minha base de conhecimento:\n" + "\n".join(
-                        f"- {c['titulo']}: {c['conteudo'][:180]}" for c in conhecimentos
-                    )
-            if any(p in comando for p in ("tela", "janela", "aberto", "programa", "rodando")):
-                visiveis = self.pc.programas_visiveis()
-                if visiveis:
-                    ctx_extra += "\n[PROGRAMAS VISIVEIS NA TELA]\n" + "\n".join(
-                        f"- {p['nome']}" for p in visiveis[:8]
-                    )
-            resposta = intencao.get("resposta", "")
-            if _tem_recusa(str(resposta)):
-                reclass = _reclassificar_como_sistema(comando)
-                if reclass:
-                    ctx.params = reclass.get("parametros", {}) or {}
-                    refeito = dispatch(reclass.get("intent", ""), ctx)
-                    if refeito is not None:
-                        return refeito
-
-            if not resposta:
-                if self._parece_pergunta_conhecimento(comando):
-                    resposta = saber(
-                        comando, self.conhecimento, self.cerebro, ctx.falar
-                    )
-                    if resposta:
-                        registrar("assistente", resposta)
-                        return resposta
-                comando_completo = f"{comando}\n\n{ctx_extra}" if ctx_extra else comando
-                resposta = self.cerebro.processar(comando_completo)
-            if resposta:
-                match = re.search(r"\[KNOWLEDGE:\s*(.*?)\|(.*?)\|(.*?)\]", resposta)
-                if match:
-                    titulo = match.group(1).strip()
-                    conteudo = match.group(2).strip()
-                    bloco = match.group(3).strip()
-                    resposta = re.sub(r"\s*\[KNOWLEDGE:.*?\]", "", resposta).strip()
-                    self.conhecimento.adicionar(titulo, conteudo, bloco)
-                    log.info("Auto-conhecimento salvo: %s", titulo)
-                registrar("assistente", resposta)
-            return resposta or ""
+            return atender(self, comando, falar_resposta=falar_resposta)
         except Exception as exc:
             erro = str(exc)
             log.exception("Erro no processamento")
@@ -335,6 +280,11 @@ class Assistente:
                 vencidos = self.lembretes.verificar()
                 for lembrete in vencidos:
                     falar(f"Lembrete: {lembrete['texto']}")
+                from core.skills.agenda_tv import vencer
+                from core.skills.tvbox import TvBox
+
+                for item in vencer():
+                    falar(TvBox().executar(str(item.get("acao") or "apagar")))
             except Exception as exc:
                 log.exception("Erro na verificacao de lembretes")
             time.sleep(10)

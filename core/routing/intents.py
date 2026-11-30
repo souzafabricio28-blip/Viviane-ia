@@ -53,6 +53,7 @@ VALID_INTENTS: frozenset[str] = frozenset({
     "smarthome_cena",
     "tvbox",
     "rede_pc",
+    "jarvis",
     "nao_entendi",
     "parar_fala",
     "desligar_assistente",

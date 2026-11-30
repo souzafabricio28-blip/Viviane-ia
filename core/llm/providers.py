@@ -18,7 +18,7 @@ _MEMORIAS_CACHE: str | None = None
 def _memorias_msg() -> str:
     global _MEMORIAS_CACHE
     from core.memoria import memoria as db_memoria
-    ctx = db_memoria.contexto_para_ia(limite_conversas=0, limite_memorias=15)
+    ctx = db_memoria.contexto_para_ia(limite_conversas=0, limite_memorias=4)
     result = "[MEMORIAS]\n" + ctx if ctx.strip() else ""
     return result
 
@@ -237,6 +237,8 @@ class OpenAICompatProvider(AIProvider):
             "max_tokens": max_tokens,
             "stream": False,
         }
+        if "qwen" in model.lower():
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
         resp = requests.post(
             f"{self._base_url}/chat/completions",
             headers=self._headers(),
@@ -279,15 +281,15 @@ class OpenAICompatProvider(AIProvider):
         self, texto: str, memoria: list[dict[str, str]], persona: str
     ) -> str:
         messages = [{"role": "system", "content": persona}]
-        for item in memoria[-4:]:
-            messages.append({"role": "user", "content": (item.get("u") or "")[:280]})
-            messages.append({"role": "assistant", "content": (item.get("d") or "")[:220]})
+        for item in memoria[-2:]:
+            messages.append({"role": "user", "content": (item.get("u") or "")[:180]})
+            messages.append({"role": "assistant", "content": (item.get("d") or "")[:140]})
         mem = _memorias_msg()
         if mem:
-            messages.append({"role": "system", "content": mem[:800]})
+            messages.append({"role": "system", "content": mem[:360]})
         messages.append({"role": "user", "content": texto})
         try:
-            return self._chat(messages, temperature=0.4, max_tokens=80)
+            return self._chat(messages, temperature=0.3, max_tokens=48)
         except Exception as e:
             log.warning("OpenAI-compatible API error (%s): %s", self._base_url, e)
             raise

@@ -26,6 +26,15 @@ def test_desligar_viviane_pede_encerramento():
     assert atalho.encerrar is True
 
 
+def test_programar_a_tv_nao_fecha_a_viviane():
+    for frase in (
+        "programar para desligar a tv box em 30 minutos",
+        "desligue a tv em 30 minutos",
+    ):
+        atalho = resolver_atalho(frase)
+        assert atalho is None or atalho.encerrar is False
+
+
 def test_modo_local_forca_loopback():
     cfg = object.__new__(Settings)
     cfg.local_only = True

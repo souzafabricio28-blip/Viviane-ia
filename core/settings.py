@@ -148,7 +148,7 @@ class Settings:
     )
     # Safety / platform
     tvbox_host: str = field(
-        default_factory=lambda: environ.get("TVBOX_HOST", "192.168.2.100")
+        default_factory=lambda: environ.get("TVBOX_HOST", "192.168.2.114")
     )
     tvbox_port: int = field(
         default_factory=lambda: int(environ.get("TVBOX_PORT", "5555") or "5555")

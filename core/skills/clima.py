@@ -77,6 +77,20 @@ _WMO_PT = {
 }
 
 
+def cidade_pedida(comando: str) -> str:
+    """'previsão para Jandira, São Paulo' devolve a cidade. 'em São Paulo' também."""
+    c = re.sub(r"[?!]", " ", comando or "")
+    c = re.sub(r"\s+", " ", c).strip()
+    achado = re.search(r"\b(?:para|em)\s+(.+)$", c, flags=re.IGNORECASE)
+    if not achado:
+        return ""
+    cidade = re.sub(r"\s+(?:na tv|hoje|amanh[aã]|depois).*$", "", achado.group(1), flags=re.IGNORECASE)
+    cidade = cidade.strip(" ,.")
+    if cidade.lower() in {"amanha", "amanhã", "hoje", "depois", "agora"}:
+        return ""
+    return cidade
+
+
 def _limpar_cidade(cidade: str) -> str:
     """'Sao Paulo?' / 'são paulo, SP.' -> 'Sao Paulo' / 'são paulo' (só o nome da cidade)."""
     nome = (cidade or "").split(",")[0]

@@ -16,7 +16,6 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 import customtkinter as ctk
-import psutil
 
 from core.assistant import Assistente
 from core.settings import settings
@@ -51,36 +50,39 @@ def _log_error(erro: str, contexto: str = "") -> None:
         f.write(f"[{datetime.now().isoformat()}] {contexto}: {erro}\n{tb}\n")
 
 
-# ── Visual JARVIS ──────────────────────────────────────────────────────
+# ── Visual JARVIS (Iron Man HUD / Jayse Hansen) ────────────────────────
+# Ciano elétrico no preto-vidro, cantos chanfrados, âmbar só em alerta.
 
 COLORS = {
-    "bg": "#02070D",
-    "panel": "#04101A",
-    "panel_alt": "#071A28",
-    "card": "#0A2434",
-    "accent": "#00E5FF",
-    "accent_2": "#1E90FF",
-    "accent_3": "#8CF3FF",
-    "user": "#FFB02E",
-    "text": "#CDEFF7",
-    "muted": "#4F8A99",
+    "bg": "#060C18",
+    "panel": "#0A1524",
+    "panel_alt": "#0D1C2E",
+    "card": "#10263A",
+    "accent": "#00CFFF",
+    "accent_2": "#00FFF7",
+    "accent_3": "#7AEBFF",
+    "user": "#FFB020",
+    "text": "#D7F7FF",
+    "muted": "#5A8FA0",
     "success": "#2EE6A4",
-    "warn": "#FFB02E",
-    "danger": "#FF4D5E",
-    "border": "#0E4A5E",
-    "glow": "#00E5FF",
+    "warn": "#FFB020",
+    "danger": "#FF3C3C",
+    "border": "#1A5A70",
+    "glow": "#00CFFF",
+    "line": "#0E3D4F",
 }
 
 FONTE_TITULO = "Bahnschrift"
 FONTE_MONO = "Consolas"
 
+# Globo holográfico só em cianos (como no filme — sem arco-íris).
 _PALETA_GLOBO = (
-    (0, 232, 255),
-    (70, 140, 255),
-    (168, 85, 255),
-    (255, 47, 196),
-    (255, 176, 48),
-    (46, 230, 164),
+    (0, 207, 255),
+    (0, 255, 247),
+    (122, 235, 255),
+    (30, 144, 255),
+    (0, 180, 220),
+    (100, 220, 255),
 )
 
 
@@ -132,7 +134,7 @@ class HudCore(tk.Canvas):
         n = self.nucleo
         p = n.pulso
         t = n.t
-        ciano = (0, 229, 255)
+        ciano = (0, 207, 255)
 
         def cor(f: float) -> str:
             return self._rgb(ciano, f)
@@ -294,24 +296,33 @@ class MessageBubble(ctk.CTkFrame):
         corpo = ctk.CTkFrame(self, fg_color="transparent", height=1)
         corpo.grid(row=0, column=1, sticky="ew")
 
+        if is_user:
+            tag = "USER"
+        elif is_error:
+            tag = "ALERT"
+        else:
+            tag = "VIVIANE"
+
         topo = ctk.CTkFrame(corpo, fg_color="transparent", height=1)
         topo.pack(fill="x")
         ctk.CTkLabel(
-            topo, text=f"▸ {sender.upper()}", font=_fonte(12, True), text_color=cor,
+            topo, text=f"▸ {tag}  //  {sender.upper()}",
+            font=_fonte(11, True, FONTE_MONO), text_color=cor,
         ).pack(side="left")
         ctk.CTkLabel(
             topo, text=timestamp, font=_fonte(10, False, FONTE_MONO), text_color=COLORS["muted"],
         ).pack(side="left", padx=(10, 0))
         if on_copy:
             ctk.CTkButton(
-                topo, text="copiar", width=46, height=18, corner_radius=0,
+                topo, text="COPY", width=46, height=18, corner_radius=0,
                 fg_color="transparent", hover_color=COLORS["card"],
-                text_color=COLORS["muted"], font=_fonte(10, False, FONTE_MONO),
+                text_color=COLORS["muted"], font=_fonte(9, False, FONTE_MONO),
                 command=lambda: on_copy(text),
             ).pack(side="right")
 
         ctk.CTkLabel(
-            corpo, text=text, font=_fonte(14), text_color="#FFB4BC" if is_error else COLORS["text"],
+            corpo, text=text, font=_fonte(13, False, FONTE_MONO),
+            text_color="#FFB4BC" if is_error else COLORS["text"],
             justify="left", wraplength=wrap, anchor="w",
         ).pack(fill="x", pady=(2, 8))
 
@@ -325,7 +336,8 @@ class TypingIndicator(ctk.CTkFrame):
             side="left", fill="y", padx=(2, 10), pady=2,
         )
         self.label = ctk.CTkLabel(
-            self, text="▸ VIVIANE  processando", font=_fonte(12, True), text_color=COLORS["accent"],
+            self, text="▸ VIVIANE  //  PROCESSING",
+            font=_fonte(11, True, FONTE_MONO), text_color=COLORS["accent"],
         )
         self.label.pack(side="left", pady=6)
         self.blocos = ctk.CTkLabel(
@@ -359,6 +371,33 @@ def _painel(parent, **kw) -> ctk.CTkFrame:
         parent, fg_color=COLORS["panel"], corner_radius=0,
         border_width=1, border_color=COLORS["border"], **kw,
     )
+
+
+def _brackets(parent) -> None:
+    """Cantos em mira JARVIS nos quatro vértices do frame."""
+    cor, bg, L = COLORS["accent"], COLORS["panel"], 14
+
+    def canto(anchor: str) -> None:
+        cv = tk.Canvas(parent, width=L + 2, height=L + 2, bg=bg, highlightthickness=0, bd=0)
+        if anchor == "nw":
+            cv.create_line(0, 0, L, 0, fill=cor, width=2)
+            cv.create_line(0, 0, 0, L, fill=cor, width=2)
+            cv.place(x=1, y=1)
+        elif anchor == "ne":
+            cv.create_line(L, 0, 0, 0, fill=cor, width=2)
+            cv.create_line(L, 0, L, L, fill=cor, width=2)
+            cv.place(relx=1.0, x=-(L + 3), y=1)
+        elif anchor == "sw":
+            cv.create_line(0, L, L, L, fill=cor, width=2)
+            cv.create_line(0, L, 0, 0, fill=cor, width=2)
+            cv.place(x=1, rely=1.0, y=-(L + 3))
+        else:
+            cv.create_line(L, L, 0, L, fill=cor, width=2)
+            cv.create_line(L, L, L, 0, fill=cor, width=2)
+            cv.place(relx=1.0, rely=1.0, x=-(L + 3), y=-(L + 3))
+
+    for a in ("nw", "ne", "sw", "se"):
+        canto(a)
 
 
 # ── Configurações ──────────────────────────────────────────────────────
@@ -506,18 +545,76 @@ class SettingsDialog(ctk.CTkToplevel):
             f.write("\n".join(linhas) + "\n")
 
 
+class AprendizadosDialog(ctk.CTkToplevel):
+    """O que ela guardou para repetir. Dá para apagar o que entrou errado."""
+
+    def __init__(self, parent):
+        super().__init__(parent, fg_color=COLORS["bg"])
+        self.title("O que ela aprendeu")
+        self.geometry("560x520")
+        self.minsize(420, 320)
+        self.transient(parent)
+        self._lista = ctk.CTkScrollableFrame(self, corner_radius=0, fg_color=COLORS["panel"])
+        self._lista.pack(fill="both", expand=True, padx=16, pady=16)
+        self._montar()
+
+    def _montar(self) -> None:
+        from core.blocos.banco import infos
+
+        for item in self._lista.winfo_children():
+            item.destroy()
+        linhas = infos().listar()
+        if not linhas:
+            ctk.CTkLabel(
+                self._lista, text="Ela ainda não guardou nenhum comando.",
+                font=_fonte(13), text_color=COLORS["muted"],
+            ).pack(anchor="w", padx=8, pady=12)
+            return
+        for item in linhas:
+            self._linha(item)
+
+    def _linha(self, item: dict) -> None:
+        acao = str((item.get("parametros") or {}).get("acao") or item.get("intent") or "")
+        frase = str(item.get("frase") or "")
+        linha = ctk.CTkFrame(self._lista, fg_color="transparent")
+        linha.pack(fill="x", pady=2)
+        ctk.CTkLabel(
+            linha, text=frase, anchor="w", font=_fonte(13), text_color=COLORS["text"],
+        ).pack(side="left", fill="x", expand=True, padx=(4, 8))
+        if acao:
+            ctk.CTkLabel(
+                linha, text=acao, anchor="e", width=110,
+                font=_fonte(11, False, FONTE_MONO), text_color=COLORS["muted"],
+            ).pack(side="left")
+        ctk.CTkButton(
+            linha, text="x", width=28, height=28, corner_radius=0,
+            fg_color="transparent", hover_color=COLORS["card"],
+            text_color=COLORS["muted"], font=_fonte(12, True),
+            command=lambda identificador=item["id"]: self._apagar(identificador),
+        ).pack(side="right")
+
+    def _apagar(self, identificador: int) -> None:
+        from core.blocos.aprendizagem import aprendiz
+        from core.blocos.banco import infos
+
+        frase = infos().apagar(identificador)
+        if frase:
+            aprendiz().apagar_frase(frase)
+        self._montar()
+
+
 # ── Janela principal ───────────────────────────────────────────────────
 
 class VivianeApp(ctk.CTk):
     def __init__(self):
         super().__init__()
 
-        self.title("Viviane IA")
+        self.title("V.I.V.I.A.N.E  //  HUD")
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("blue")
         self._win_h = 700
         self._fit_to_screen()
-        self._placeholder = "Escreva uma mensagem..."
+        self._placeholder = "> aguardando comando..."
 
         self.colors = COLORS
         self.configure(fg_color=self.colors["bg"])
@@ -528,6 +625,7 @@ class VivianeApp(ctk.CTk):
         self._busy = False
         self._settings_dialog = None
         self.escuta = None
+        self._em_standby = False
         self.nucleo = NucleoVisual()
 
         self.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -576,27 +674,34 @@ class VivianeApp(ctk.CTk):
             ao_comando=self._escuta_comando,
         )
 
-        def preparar() -> None:
+        # Abre o mic na hora. Whisper carrega em paralelo — antes ficava preso em
+        # "Preparando reconhecimento de voz..." até o modelo small baixar/carregar.
+        self.after(0, self._abrir_microfone_pronto)
+
+        def carregar_modelos() -> None:
             try:
-                self.after(0, lambda: self._set_status("Preparando reconhecimento de voz...", self.colors["warn"]))
                 from core.transcricao import pre_carregar
-                pre_carregar()  # rápido: detecta o nome
-                pre_carregar(settings.whisper_model_comando)  # preciso: entende o pedido
+                pre_carregar("tiny")
+                pre_carregar(settings.whisper_model_comando)
             except Exception as exc:
                 _log_error(str(exc), "pre_carregar_whisper")
-                self.after(0, lambda: self._set_status("Reconhecimento de voz indisponível", self.colors["danger"]))
-                self.escuta = None
-                return
-            self.after(0, self.escuta.iniciar)
 
-        threading.Thread(target=preparar, daemon=True).start()
+        threading.Thread(target=carregar_modelos, daemon=True, name="whisper-preload").start()
+
+    def _abrir_microfone_pronto(self) -> None:
+        if self.escuta is None:
+            return
+        self.escuta.iniciar()
+        if not self._busy and not self._em_standby:
+            self._set_status("Diga Viviane ou bata duas palmas", self.colors["success"])
 
     def _escuta_estado(self, estado: str) -> None:
         mapa = {
-            "ouvindo": ("Diga Viviane uma vez", self.colors["success"]),
+            "ouvindo": ("Diga Viviane ou bata duas palmas", self.colors["success"]),
             "acordada": ("Pode falar. Não precisa repetir o nome", self.colors["accent"]),
             "chamada": ("Pode falar. Não precisa repetir o nome", self.colors["accent"]),
             "transcrevendo": ("Entendendo...", self.colors["warn"]),
+            "processando": ("Executando...", self.colors["warn"]),
             "sem_microfone": ("Microfone indisponível", self.colors["danger"]),
             "standby": ("Standby. Microfone desligado", self.colors["muted"]),
         }
@@ -607,8 +712,10 @@ class VivianeApp(ctk.CTk):
             if not self._busy or estado == "standby":
                 self._set_status(texto, cor)
             if estado == "standby":
+                self._em_standby = True
                 self._add_message("Viviane", "Standby. Microfone desligado.", is_assistant=True)
                 self._atualizar_botao_voz()
+                self._atualizar_botao_standby()
         self.after(0, aplicar)
 
     def _escuta_chamar(self) -> None:
@@ -622,14 +729,8 @@ class VivianeApp(ctk.CTk):
             falar(frase)
 
     def _escuta_comando(self, texto: str) -> None:
-        """Roda na thread da escuta: executa o pedido e espera a resposta terminar de ser falada."""
-        pronto = threading.Event()
-        self.after(0, lambda: self.enviar_comando(texto, ao_terminar=pronto.set, limpar_entrada=False))
-        pronto.wait(180)
-        time.sleep(0.4)
-        from core.voice import esta_falando
-        while esta_falando():
-            time.sleep(0.1)
+        """Devolve a escuta na hora, para 'parar' e 'standby' entrarem no meio da fala."""
+        self.after(0, lambda: self.enviar_comando(texto, limpar_entrada=False))
 
     # ── Construção da UI ──────────────────────────────────────────────
 
@@ -637,10 +738,10 @@ class VivianeApp(ctk.CTk):
         self.grid_columnconfigure(2, weight=1)
         self.grid_rowconfigure(0, weight=1)
 
-        self.left = ctk.CTkFrame(self, width=410, corner_radius=0, fg_color=self.colors["panel"])
+        self.left = ctk.CTkFrame(self, width=420, corner_radius=0, fg_color=self.colors["panel"])
         self.left.grid(row=0, column=0, sticky="nsew")
         self.left.grid_propagate(False)
-        ctk.CTkFrame(self, width=1, corner_radius=0, fg_color=self.colors["border"]).grid(
+        ctk.CTkFrame(self, width=2, corner_radius=0, fg_color=self.colors["accent"]).grid(
             row=0, column=1, sticky="ns",
         )
         self._build_left()
@@ -652,102 +753,349 @@ class VivianeApp(ctk.CTk):
         self._build_main()
 
         self._tick_clock()
-        self._tick_telemetria()
         self._animar_hud()
 
     def _build_left(self) -> None:
         c = self.colors
-        ctk.CTkLabel(
-            self.left, text="V.I.V.I.A.N.E", font=_fonte(26, True), text_color=c["accent"],
-        ).pack(pady=(14, 0))
-        ctk.CTkLabel(
-            self.left, text="ASSISTENTE PESSOAL  //  MODO LOCAL",
-            font=_fonte(10, False, FONTE_MONO), text_color=c["muted"],
-        ).pack()
 
-        tamanho = max(190, min(340, self._win_h - 395))
-        self.hud = HudCore(self.left, self.nucleo, size=tamanho, bg=c["panel"])
-        self.hud.pack(pady=(6, 0))
+        # Cabeçalho estilo STARK INDUSTRIES / JARVIS
+        brand = ctk.CTkFrame(self.left, fg_color="transparent")
+        brand.pack(fill="x", padx=16, pady=(12, 0))
+        topo_brand = ctk.CTkFrame(brand, fg_color="transparent")
+        topo_brand.pack(fill="x")
+        # Emblema visual do projeto J.A.R.V.I.S. (MIT — GauravSingh9356)
+        emblema = os.path.join(_PROJECT_ROOT, "assets", "jarvis_ref.jpg")
+        if os.path.isfile(emblema):
+            try:
+                from PIL import Image
+                img = Image.open(emblema)
+                self._jarvis_img = ctk.CTkImage(light_image=img, dark_image=img, size=(42, 42))
+                ctk.CTkLabel(topo_brand, image=self._jarvis_img, text="").pack(side="left", padx=(0, 10))
+            except Exception:
+                pass
+        titulos = ctk.CTkFrame(topo_brand, fg_color="transparent")
+        titulos.pack(side="left", fill="x", expand=True)
+        ctk.CTkLabel(
+            titulos, text="V.I.V.I.A.N.E", font=_fonte(26, True), text_color=c["accent"],
+        ).pack(anchor="w")
+        ctk.CTkLabel(
+            titulos, text="VIRTUAL INTELLIGENCE  //  VOICE INTERFACE",
+            font=_fonte(9, False, FONTE_MONO), text_color=c["muted"],
+        ).pack(anchor="w")
+        ctk.CTkLabel(
+            brand, text="SYS  ONLINE   ·   JARVIS PACK   ·   HUD v2",
+            font=_fonte(9, False, FONTE_MONO), text_color=c["accent_3"],
+        ).pack(anchor="w", pady=(2, 0))
+
+        # Linha de telemetria
+        tel = tk.Canvas(self.left, height=3, bg=c["panel"], highlightthickness=0, bd=0)
+        tel.pack(fill="x", padx=16, pady=(8, 4))
+        tel.create_rectangle(0, 1, 2000, 2, fill=c["accent"], outline="")
+
+        # Arc Reactor (núcleo HUD)
+        reactor_wrap = ctk.CTkFrame(self.left, fg_color="transparent")
+        reactor_wrap.pack(pady=(2, 0))
+        self.hud_core = HudCore(reactor_wrap, self.nucleo, size=210, bg=c["panel"])
+        self.hud_core.pack()
+        self.hud_core.desenhar()
 
         self.status_label = ctk.CTkLabel(
-            self.left, text="● INICIANDO", font=_fonte(13, True), text_color=c["warn"],
-            wraplength=360,
+            self.left, text="◆  BOOT SEQUENCE", font=_fonte(12, True, FONTE_MONO),
+            text_color=c["warn"], wraplength=380,
         )
-        self.status_label.pack(pady=(2, 8))
+        self.status_label.pack(pady=(2, 6))
 
-        tele = _painel(self.left)
-        tele.pack(fill="x", padx=18, pady=(0, 8))
-        ctk.CTkLabel(tele, text="▌TELEMETRIA", font=_fonte(11, True), text_color=c["accent"]).pack(
-            anchor="w", padx=12, pady=(8, 2),
+        modos = ctk.CTkFrame(self.left, fg_color="transparent")
+        modos.pack(fill="x", padx=16, pady=(4, 0))
+        modos.grid_columnconfigure((0, 1), weight=1)
+        self.modo_tv_btn = ctk.CTkButton(
+            modos, text="TV BOX", height=34, corner_radius=0,
+            font=_fonte(13, True), command=lambda: self._definir_modo("tv"),
         )
-        self.barras: dict[str, tuple[ctk.CTkProgressBar, ctk.CTkLabel]] = {}
-        for nome in ("CPU", "RAM", "DISCO"):
-            linha = ctk.CTkFrame(tele, fg_color="transparent")
-            linha.pack(fill="x", padx=12, pady=2)
-            ctk.CTkLabel(linha, text=nome, width=46, anchor="w",
-                         font=_fonte(10, True, FONTE_MONO), text_color=c["muted"]).pack(side="left")
-            barra = ctk.CTkProgressBar(
-                linha, height=6, corner_radius=0, fg_color="#0A2A38", progress_color=c["accent"],
-            )
-            barra.set(0)
-            barra.pack(side="left", fill="x", expand=True, padx=6)
-            valor = ctk.CTkLabel(linha, text="--%", width=38, anchor="e",
-                                 font=_fonte(10, True, FONTE_MONO), text_color=c["text"])
-            valor.pack(side="left")
-            self.barras[nome] = (barra, valor)
+        self.modo_tv_btn.grid(row=0, column=0, sticky="ew", padx=(0, 4))
+        self.modo_pc_btn = ctk.CTkButton(
+            modos, text="COMPUTADOR", height=34, corner_radius=0,
+            font=_fonte(12, True), command=lambda: self._definir_modo("pc"),
+        )
+        self.modo_pc_btn.grid(row=0, column=1, sticky="ew", padx=(4, 0))
+        self._modo = "tv"
+        self._pintar_modo()
 
-        base = getattr(settings, "openai_base_url", "") or "neste computador"
-        for rotulo, valor in (
-            ("PROVEDOR", getattr(settings, "ai_provider", "-")),
-            ("MODELO", getattr(settings, "openai_model", "") or "(automático)"),
-            ("ENDPOINT", base.replace("http://", "").replace("https://", "")),
-        ):
-            linha = ctk.CTkFrame(tele, fg_color="transparent")
-            linha.pack(fill="x", padx=12)
-            ctk.CTkLabel(linha, text=rotulo, width=70, anchor="w",
-                         font=_fonte(9, True, FONTE_MONO), text_color=c["muted"]).pack(side="left")
-            ctk.CTkLabel(linha, text=self._short(valor, 30), anchor="w",
-                         font=_fonte(10, False, FONTE_MONO), text_color=c["text"]).pack(side="left")
-        ctk.CTkFrame(tele, height=6, fg_color="transparent").pack()
+        vistas = ctk.CTkFrame(self.left, fg_color="transparent")
+        vistas.pack(fill="x", padx=16, pady=(6, 0))
+        vistas.grid_columnconfigure((0, 1), weight=1)
+        self.vista_fav_btn = ctk.CTkButton(
+            vistas, text="FAVORITOS", height=28, corner_radius=0,
+            font=_fonte(11, True), command=self._mostrar_favoritos,
+        )
+        self.vista_fav_btn.grid(row=0, column=0, sticky="ew", padx=(0, 4))
+        self.vista_canais_btn = ctk.CTkButton(
+            vistas, text="CANAIS", height=28, corner_radius=0,
+            font=_fonte(11, True), command=self._mostrar_lista_lateral,
+        )
+        self.vista_canais_btn.grid(row=0, column=1, sticky="ew", padx=(4, 0))
+        self._vista = "favoritos"
 
-        rodape = ctk.CTkFrame(self.left, fg_color="transparent")
-        rodape.pack(fill="x", padx=18, pady=(0, 10))
+        # Controles HUD
+        ctrls = ctk.CTkFrame(self.left, fg_color="transparent")
+        ctrls.pack(fill="x", padx=16, pady=(8, 0))
+        ctrls.grid_columnconfigure((0, 1), weight=1)
         self.voice_btn = ctk.CTkButton(
-            rodape, text="○  MIC DESLIGADO", height=40, corner_radius=0,
-            fg_color="#06303C", hover_color="#0A4A5E", border_width=1, border_color=c["accent"],
-            text_color=c["accent"], font=_fonte(14, True), command=self._voz_ou_parar,
+            ctrls, text="○  MIC DESLIGADO", height=30, corner_radius=0,
+            fg_color="transparent", hover_color=c["card"],
+            border_width=1, border_color=c["border"],
+            text_color=c["accent"], font=_fonte(11, True, FONTE_MONO),
+            command=self._voz_ou_parar,
         )
-        self.voice_btn.pack(fill="x", pady=(0, 6))
-        mini = ctk.CTkFrame(rodape, fg_color="transparent")
-        mini.pack(fill="x")
-        mini.grid_columnconfigure((0, 1, 2), weight=1)
-        for col, (texto, comando) in enumerate((
-            ("LIMPAR", self._clear_chat),
-            ("CONFIG", self._open_settings),
-            ("RECARREGAR", self._recarregar),
+        self.voice_btn.grid(row=0, column=0, sticky="ew", padx=(0, 4))
+        self.standby_btn = ctk.CTkButton(
+            ctrls, text="○  STANDBY", height=30, corner_radius=0,
+            fg_color="transparent", hover_color=c["card"],
+            border_width=1, border_color=c["muted"],
+            text_color=c["muted"], font=_fonte(11, True, FONTE_MONO),
+            command=self._alternar_standby,
+        )
+        self.standby_btn.grid(row=0, column=1, sticky="ew", padx=(4, 0))
+
+        util = ctk.CTkFrame(self.left, fg_color="transparent")
+        util.pack(fill="x", padx=16, pady=(6, 0))
+        util.grid_columnconfigure((0, 1, 2), weight=1)
+        for col, (txt, cmd) in enumerate((
+            ("CFG", self._open_settings),
+            ("MEM", self._abrir_aprendizados),
+            ("SYNC", self._recarregar),
         )):
             ctk.CTkButton(
-                mini, text=texto, height=30, corner_radius=0, fg_color="transparent",
-                hover_color=c["card"], border_width=1, border_color=c["border"],
-                text_color=c["muted"], font=_fonte(11, True), command=comando,
+                util, text=txt, height=26, corner_radius=0,
+                fg_color="transparent", hover_color=c["card"],
+                border_width=1, border_color=c["border"],
+                text_color=c["accent_3"], font=_fonte(10, True, FONTE_MONO),
+                command=cmd,
             ).grid(row=0, column=col, sticky="ew", padx=2)
-        self.clear_chat_btn = mini
+
+        self.miolo = ctk.CTkFrame(self.left, fg_color="transparent")
+        self.miolo.pack(fill="both", expand=True)
+        self._montar_favoritos()
+        self._montar_lista_lateral()
+        self._atualizar_favoritos()
+
+    def _pintar_modo(self) -> None:
+        c = self.colors
+        ligado = {"fg_color": c["accent"], "text_color": "#041018", "border_width": 0}
+        solto = {
+            "fg_color": "transparent", "text_color": c["muted"],
+            "border_width": 1, "border_color": c["border"],
+        }
+        self.modo_tv_btn.configure(**(ligado if self._modo == "tv" else solto))
+        self.modo_pc_btn.configure(**(ligado if self._modo == "pc" else solto))
+
+    def _pintar_vista(self) -> None:
+        c = self.colors
+        ligado = {"fg_color": c["card"], "text_color": c["accent"], "border_width": 1, "border_color": c["accent"]}
+        solto = {
+            "fg_color": "transparent", "text_color": c["muted"],
+            "border_width": 1, "border_color": c["border"],
+        }
+        fav = getattr(self, "_vista", "") == "favoritos"
+        self.vista_fav_btn.configure(**(ligado if fav else solto))
+        self.vista_canais_btn.configure(**(ligado if not fav else solto))
+
+    def _definir_modo(self, modo: str, falar: bool = True) -> None:
+        self._modo = modo
+        if self.assistente is not None:
+            self.assistente._destino_fixo = modo
+        self._pintar_modo()
+        if falar:
+            frase = "Comandos na TV box." if modo == "tv" else "Comandos no computador."
+            self._add_message("Viviane", frase, is_assistant=True)
+            self._falar_texto(frase)
+
+    def _aplicar_modo(self) -> None:
+        if self.assistente is not None:
+            self.assistente._destino_fixo = self._modo
+
+    def _montar_favoritos(self) -> None:
+        c = self.colors
+        self.favoritos_painel = _painel(self.miolo)
+        _brackets(self.favoritos_painel)
+        topo = ctk.CTkFrame(self.favoritos_painel, fg_color="transparent")
+        topo.pack(fill="x", padx=8, pady=(8, 4))
+        ctk.CTkLabel(
+            topo, text="◆  FAVORITOS", font=_fonte(11, True, FONTE_MONO), text_color=c["accent"],
+        ).pack(side="left")
+        self.favoritos_scroll = ctk.CTkScrollableFrame(
+            self.favoritos_painel, fg_color="transparent", corner_radius=0, height=80,
+            scrollbar_button_color=c["border"], scrollbar_button_hover_color=c["accent"],
+        )
+        self.favoritos_scroll.pack(fill="both", expand=True, padx=4, pady=(0, 6))
+
+    def _estrela(self, parent) -> tk.Canvas:
+        tela = tk.Canvas(
+            parent, width=18, height=18, bg=self.colors["panel"],
+            highlightthickness=0, bd=0,
+        )
+        pontos: list[float] = []
+        for i in range(10):
+            ang = -math.pi / 2 + i * math.pi / 5
+            raio = 8 if i % 2 == 0 else 3.3
+            pontos.extend((9 + raio * math.cos(ang), 9 + raio * math.sin(ang)))
+        tela.create_polygon(pontos, fill="#FFD24A", outline="#FFD24A")
+        return tela
+
+    def _atualizar_favoritos(self) -> None:
+        if getattr(self, "_vista", "") == "canais":
+            return
+        self._mostrar_favoritos()
+
+    def _mostrar_favoritos(self) -> None:
+        from core.skills.catalogo_tv import carregar, favoritos, nome_falado
+
+        self._vista = "favoritos"
+        nomes = favoritos()
+        for item in self.favoritos_scroll.winfo_children():
+            item.destroy()
+        if self.lista_painel.winfo_ismapped():
+            self.lista_painel.pack_forget()
+        if not nomes:
+            self._vista = ""
+            if self.favoritos_painel.winfo_ismapped():
+                self.favoritos_painel.pack_forget()
+            if self.lista_painel.winfo_ismapped():
+                self.lista_painel.pack_forget()
+            self._pintar_vista()
+            return
+        canais = carregar().get("canais") or []
+        for nome in nomes:
+            numero = canais.index(nome) + 1 if nome in canais else 0
+            linha = ctk.CTkFrame(self.favoritos_scroll, fg_color="transparent")
+            linha.pack(fill="x", pady=1)
+            self._estrela(linha).pack(side="left", padx=(2, 0))
+            ctk.CTkButton(
+                linha, text=f"{numero:>3}   {nome_falado(nome)}", anchor="w", height=30,
+                corner_radius=0, fg_color="transparent", hover_color=self.colors["card"],
+                text_color=self.colors["text"], font=_fonte(12, False, FONTE_MONO),
+                command=lambda n=numero: self.enviar_comando(f"canal {n}"),
+            ).pack(side="left", fill="x", expand=True)
+            ctk.CTkButton(
+                linha, text="x", width=28, height=30, corner_radius=0,
+                fg_color="transparent", hover_color=self.colors["card"],
+                text_color=self.colors["muted"], font=_fonte(12, True),
+                command=lambda canal=nome: self._tirar_favorito(canal),
+            ).pack(side="right")
+        if not self.favoritos_painel.winfo_ismapped():
+            self.favoritos_painel.pack(fill="both", expand=True, padx=12, pady=(8, 8))
+        self._pintar_vista()
+
+    def _tirar_favorito(self, nome: str) -> None:
+        from core.skills.catalogo_tv import nome_falado, remover_favorito
+
+        texto = remover_favorito(nome)
+        self._atualizar_favoritos()
+        self._add_message("Viviane", texto, is_assistant=True)
+        self._falar_texto(f"Tirei {nome_falado(nome)} dos favoritos.")
+
+    def _montar_lista_lateral(self) -> None:
+        c = self.colors
+        self.lista_painel = _painel(self.miolo)
+        _brackets(self.lista_painel)
+        topo = ctk.CTkFrame(self.lista_painel, fg_color="transparent")
+        topo.pack(fill="x", padx=8, pady=(8, 4))
+        ctk.CTkLabel(
+            topo, text="◆  CANAIS", font=_fonte(11, True, FONTE_MONO), text_color=c["accent"],
+        ).pack(side="left")
+        ctk.CTkButton(
+            topo, text="FECHAR", width=70, height=22, corner_radius=0,
+            fg_color="transparent", hover_color=c["card"], border_width=1, border_color=c["border"],
+            text_color=c["muted"], font=_fonte(11, True), command=self._fechar_coluna,
+        ).pack(side="right")
+        self.busca_canais = ctk.CTkEntry(
+            self.lista_painel, height=30, corner_radius=0,
+            fg_color=c["bg"], border_color=c["border"], text_color=c["text"],
+            placeholder_text="Buscar canal ou número",
+            font=_fonte(12),
+        )
+        self.busca_canais.pack(fill="x", padx=8, pady=(0, 4))
+        self.busca_canais.bind("<KeyRelease>", lambda _evento: self._preencher_canais())
+        self.lista_scroll = ctk.CTkScrollableFrame(
+            self.lista_painel, fg_color="transparent", corner_radius=0, height=80,
+            scrollbar_button_color=c["border"], scrollbar_button_hover_color=c["accent"],
+        )
+        self.lista_scroll.pack(fill="both", expand=True, padx=4, pady=(0, 6))
+
+    def _mostrar_lista_lateral(self) -> None:
+        from core.skills.catalogo_tv import carregar
+
+        self._vista = "canais"
+        if not carregar().get("canais"):
+            return
+        if self.favoritos_painel.winfo_ismapped():
+            self.favoritos_painel.pack_forget()
+        self._preencher_canais()
+        if not self.lista_painel.winfo_ismapped():
+            self.lista_painel.pack(fill="both", expand=True, padx=12, pady=(8, 8))
+        self._pintar_vista()
+
+    def _preencher_canais(self) -> None:
+        from core.skills.catalogo_tv import carregar, nome_falado
+        from core.skills.tvbox import _sem_acento
+
+        pedido = _sem_acento(self.busca_canais.get().strip()) if hasattr(self, "busca_canais") else ""
+        canais = carregar().get("canais") or []
+        for item in self.lista_scroll.winfo_children():
+            item.destroy()
+        achou = False
+        for numero, nome in enumerate(canais, start=1):
+            falado = nome_falado(nome)
+            if pedido.isdigit():
+                if not str(numero).startswith(pedido):
+                    continue
+            elif pedido and pedido not in _sem_acento(falado):
+                continue
+            achou = True
+            ctk.CTkButton(
+                self.lista_scroll,
+                text=f"{numero:>3}   {falado}",
+                anchor="w", height=28, corner_radius=0,
+                fg_color="transparent", hover_color=self.colors["card"],
+                text_color=self.colors["text"], font=_fonte(12, False, FONTE_MONO),
+                command=lambda n=numero: self.enviar_comando(f"canal {n}"),
+            ).pack(fill="x", pady=1)
+        if not achou:
+            ctk.CTkLabel(
+                self.lista_scroll, text="Nenhum canal com esse nome.",
+                font=_fonte(12), text_color=self.colors["muted"],
+            ).pack(anchor="w", padx=6, pady=8)
+
+    def _abrir_aprendizados(self) -> None:
+        janela = getattr(self, "_aprendizados_dialog", None)
+        if janela is not None and janela.winfo_exists():
+            janela._montar()
+            janela.lift()
+            return
+        self._aprendizados_dialog = AprendizadosDialog(self)
+
+    def _fechar_coluna(self) -> None:
+        self._mostrar_favoritos()
+
+    def _fechar_lista_lateral(self) -> None:
+        self._fechar_coluna()
 
     def _build_main(self) -> None:
         c = self.colors
 
         header = ctk.CTkFrame(self.main, fg_color="transparent")
-        header.grid(row=0, column=0, sticky="ew", padx=20, pady=(14, 6))
+        header.grid(row=0, column=0, sticky="ew", padx=20, pady=(12, 4))
         header.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
-            header, text="CONVERSA  //  CANAL SEGURO", font=_fonte(18, True), text_color=c["text"],
+            header, text="COMM LINK  //  SECURE CHANNEL",
+            font=_fonte(18, True), text_color=c["accent"],
         ).grid(row=0, column=0, sticky="w")
         ctk.CTkLabel(
-            header, text="texto e voz, somente neste computador",
-            font=_fonte(10, False, FONTE_MONO), text_color=c["muted"],
+            header, text="ENCRYPTED  ·  LOCAL HOST  ·  VOICE + TEXT",
+            font=_fonte(9, False, FONTE_MONO), text_color=c["muted"],
         ).grid(row=1, column=0, sticky="w")
         self.clock_label = ctk.CTkLabel(
-            header, text="", font=_fonte(14, True, FONTE_MONO), text_color=c["accent"],
+            header, text="", font=_fonte(16, True, FONTE_MONO), text_color=c["accent"],
         )
         self.clock_label.grid(row=0, column=1, rowspan=2, sticky="e")
 
@@ -755,39 +1103,41 @@ class VivianeApp(ctk.CTk):
         chat_wrap.grid(row=1, column=0, sticky="nsew", padx=20, pady=(2, 8))
         chat_wrap.grid_rowconfigure(0, weight=1)
         chat_wrap.grid_columnconfigure(0, weight=1)
+        _brackets(chat_wrap)
         self.chat_canvas = ctk.CTkScrollableFrame(
             chat_wrap, fg_color="transparent", corner_radius=0,
             scrollbar_button_color=c["border"], scrollbar_button_hover_color=c["accent"],
         )
-        self.chat_canvas.grid(row=0, column=0, sticky="nsew", padx=6, pady=6)
+        self.chat_canvas.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
         self.chat_canvas.grid_columnconfigure(0, weight=1)
 
         chips = ctk.CTkFrame(self.main, fg_color="transparent")
         chips.grid(row=2, column=0, sticky="ew", padx=20, pady=(0, 6))
         for texto, comando in (
-            ("Que horas são?", "Que horas são?"),
-            ("Status do PC", "Faça um diagnóstico do sistema"),
-            ("Previsão", "Qual a previsão do tempo em São Paulo?"),
-            ("Programas", "Quais programas estão abertos?"),
-            ("Lembrete", "Lembrete em 30 minutos tomar água"),
-            ("Pesquisar", "Pesquise sobre "),
+            ("HORÁRIO", "Que horas são?"),
+            ("DIAGNÓSTICO", "Faça um diagnóstico do sistema"),
+            ("CLIMA", "Qual a previsão do tempo em São Paulo?"),
+            ("PROCESSOS", "Quais programas estão abertos?"),
+            ("LEMBRETE", "Lembrete em 30 minutos tomar água"),
+            ("BUSCA", "Pesquise sobre "),
         ):
             ctk.CTkButton(
-                chips, text=texto, height=26, corner_radius=0, fg_color="transparent",
+                chips, text=texto, height=24, corner_radius=0, fg_color="transparent",
                 hover_color=c["card"], border_width=1, border_color=c["border"],
-                text_color=c["accent_3"], font=_fonte(11), width=80,
+                text_color=c["accent_3"], font=_fonte(10, True, FONTE_MONO), width=70,
                 command=lambda cmd=comando: self._quick_send(cmd),
-            ).pack(side="left", padx=(0, 6))
+            ).pack(side="left", padx=(0, 5))
 
         input_bar = _painel(self.main)
         input_bar.grid(row=3, column=0, sticky="ew", padx=20, pady=(0, 6))
         input_bar.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(input_bar, text="▸", font=_fonte(20, True), text_color=c["accent"]).grid(
-            row=0, column=0, padx=(12, 0),
-        )
+        _brackets(input_bar)
+        ctk.CTkLabel(
+            input_bar, text="▸ CMD", font=_fonte(12, True, FONTE_MONO), text_color=c["accent"],
+        ).grid(row=0, column=0, padx=(14, 0))
         self.entry_box = ctk.CTkTextbox(
             input_bar, height=52, corner_radius=0, fg_color=c["panel_alt"], border_width=0,
-            text_color=c["muted"], font=_fonte(15), wrap="word",
+            text_color=c["muted"], font=_fonte(14, False, FONTE_MONO), wrap="word",
         )
         self.entry_box.grid(row=0, column=1, sticky="ew", padx=8, pady=10)
         self.entry_box.insert("1.0", self._placeholder)
@@ -805,21 +1155,16 @@ class VivianeApp(ctk.CTk):
         )
         self.clear_input_btn.pack(side="left", padx=2)
         self.send_button = ctk.CTkButton(
-            botoes, text="ENVIAR", width=90, height=38, corner_radius=0,
+            botoes, text="TRANSMIT", width=100, height=38, corner_radius=0,
             fg_color="#06303C", hover_color="#0A4A5E", border_width=1, border_color=c["accent"],
-            text_color=c["accent"], font=_fonte(13, True), command=self.enviar_comando,
+            text_color=c["accent"], font=_fonte(12, True, FONTE_MONO), command=self.enviar_comando,
         )
         self.send_button.pack(side="left", padx=2)
 
         ctk.CTkLabel(
-            self.main, text="Enter envia   //   Shift+Enter quebra a linha",
-            font=_fonte(10, False, FONTE_MONO), text_color=c["muted"],
+            self.main, text="ENTER  transmit   //   SHIFT+ENTER  break   //   ESC  abort",
+            font=_fonte(9, False, FONTE_MONO), text_color=c["muted"],
         ).grid(row=4, column=0, sticky="w", padx=22, pady=(0, 10))
-
-    @staticmethod
-    def _short(s, n: int) -> str:
-        s = str(s)
-        return s if len(s) <= n else s[: n - 1] + "…"
 
     # ── Animação e relógio ─────────────────────────────────────────────
 
@@ -832,31 +1177,15 @@ class VivianeApp(ctk.CTk):
         except Exception:
             pass
 
-    def _tick_telemetria(self) -> None:
-        try:
-            valores = {
-                "CPU": psutil.cpu_percent(interval=None),
-                "RAM": psutil.virtual_memory().percent,
-                "DISCO": psutil.disk_usage(os.path.abspath(os.sep)).percent,
-            }
-            for nome, valor in valores.items():
-                barra, rotulo = self.barras[nome]
-                barra.set(valor / 100)
-                barra.configure(progress_color=self.colors["danger"] if valor >= 90
-                                else self.colors["warn"] if valor >= 75 else self.colors["accent"])
-                rotulo.configure(text=f"{valor:.0f}%")
-            self.after(2000, self._tick_telemetria)
-        except Exception:
-            pass
-
     def _animar_hud(self) -> None:
         try:
             self.nucleo.avancar()
-            self.hud.desenhar()
+            if getattr(self, "hud_core", None) is not None:
+                self.hud_core.desenhar()
             self._quadros = getattr(self, "_quadros", 0) + 1
-            if self._quadros % 6 == 0:
+            if self._quadros % 8 == 0:
                 self._atualizar_botao_voz()
-            self.after(140, self._animar_hud)
+            self.after(50, self._animar_hud)
         except Exception:
             pass
 
@@ -878,7 +1207,7 @@ class VivianeApp(ctk.CTk):
 
     def _set_status(self, text, color=None) -> None:
         self.status_label.configure(
-            text=f"● {str(text).upper()}", text_color=color or self.colors["muted"],
+            text=f"◆  {str(text).upper()}", text_color=color or self.colors["muted"],
         )
 
     def _init_assistente(self) -> None:
@@ -896,10 +1225,12 @@ class VivianeApp(ctk.CTk):
         threading.Thread(target=worker, daemon=True).start()
 
     def _on_ready(self) -> None:
+        self._aplicar_modo()
         self._iniciar_servidor_flask()
-        self._set_status("Pronta para ajudar", self.colors["success"])
+        self._set_status("Systems online", self.colors["success"])
         nome = getattr(settings, "user_name", "") or "usuário"
-        saudacao = f"Olá, {nome}! Estou pronta. É só dizer Viviane quando precisar."
+        from core.skills.jarvis import saudacao_jarvis
+        saudacao = saudacao_jarvis(nome)
         self._add_message("Viviane", saudacao, is_assistant=True)
         self._falar_texto(saudacao)
         if getattr(settings, "mic_continuo", True):
@@ -915,7 +1246,11 @@ class VivianeApp(ctk.CTk):
 
     def _entry_text(self) -> str:
         texto = self.entry_box.get("1.0", "end").strip()
-        return "" if texto == self._placeholder else texto
+        if texto == self._placeholder:
+            return ""
+        if texto.startswith(self._placeholder):
+            texto = texto[len(self._placeholder):].strip(" .")
+        return texto
 
     def _show_placeholder(self) -> None:
         self.entry_box.delete("1.0", "end")
@@ -948,12 +1283,16 @@ class VivianeApp(ctk.CTk):
             self._iniciar_escuta()
             if self.escuta is not None:
                 self.escuta._acordada = True
+            self._em_standby = False
             self._set_status("Pode falar. Não precisa repetir o nome", self.colors["accent"])
             self._atualizar_botao_voz()
+            self._atualizar_botao_standby()
             return
         self.escuta.retomar(acordada=True)
+        self._em_standby = False
         self._set_status("Pode falar. Não precisa repetir o nome", self.colors["accent"])
         self._atualizar_botao_voz()
+        self._atualizar_botao_standby()
 
     def _escape(self) -> None:
         if self._falando():
@@ -985,14 +1324,49 @@ class VivianeApp(ctk.CTk):
         self._atualizar_botao_voz()
 
     def _atualizar_botao_voz(self) -> None:
+        botao = getattr(self, "voice_btn", None)
+        if botao is None:
+            return
         if self._falando():
             texto = "■  PARAR"
         elif self.escuta is not None and self.escuta.ligado:
             texto = "●  MIC LIGADO"
         else:
             texto = "○  MIC DESLIGADO"
-        if self.voice_btn.cget("text") != texto:
-            self.voice_btn.configure(text=texto)
+        if botao.cget("text") != texto:
+            botao.configure(text=texto)
+
+    def _alternar_standby(self) -> None:
+        if self._em_standby:
+            self._desligar_standby()
+        else:
+            self._ligar_standby()
+
+    def _ligar_standby(self) -> None:
+        self._em_standby = True
+        self._parar_fala()
+        if self.escuta is not None:
+            self.escuta.pausar()
+        self._set_status("Standby. Microfone desligado", self.colors["muted"])
+        self._add_message("Viviane", "Standby. Microfone desligado.", is_assistant=True)
+        self._atualizar_botao_voz()
+        self._atualizar_botao_standby()
+
+    def _desligar_standby(self) -> None:
+        self._em_standby = False
+        self._voltar_do_standby()
+        self._add_message("Viviane", "Voltei. Pode falar.", is_assistant=True)
+        self._falar_texto("Voltei.")
+
+    def _atualizar_botao_standby(self) -> None:
+        botao = getattr(self, "standby_btn", None)
+        if botao is None:
+            return
+        if self._em_standby:
+            texto, cor, borda = "●  STANDBY LIGADO", self.colors["warn"], self.colors["warn"]
+        else:
+            texto, cor, borda = "○  STANDBY", self.colors["muted"], self.colors["muted"]
+        botao.configure(text=texto, text_color=cor, border_color=borda)
 
     def _quick_send(self, text: str) -> None:
         self.entry_box.configure(text_color=self.colors["text"])
@@ -1098,16 +1472,95 @@ class VivianeApp(ctk.CTk):
 
         from core.actions.atalhos import eh_comando_parar
         from core.escuta import pede_standby
-        if pede_standby(texto):
-            self._parar_fala()
-            if self.escuta is not None:
-                self.escuta.pausar()
+        from core.skills.voz_dono import (
+            COMANDO_FINALIZAR,
+            TEXTO_CADASTRO,
+            pede_cadastrar_voz,
+            pede_finalizar_cadastro_voz,
+            pede_sintetizar_voz,
+            sintetizar_voz_dono,
+        )
+
+        if texto == "__voz_cadastrada__":
+            msg = (
+                "Pronto. Guardei a sua voz. "
+                "Se quiser reforçar o reconhecimento, diga: sintetizar minha voz."
+            )
+            self._add_message("Viviane", msg, is_assistant=True)
+            self._falar_texto(msg)
+            terminar()
+            return
+        if texto == "__voz_cadastro_falhou__":
+            msg = (
+                "Não consegui gravar o bastante. Digite cadastrar minha voz, "
+                "leia o texto inteiro e no final diga: pode gravar e guardar a minha voz no banco."
+            )
+            self._add_message("Viviane", msg, is_assistant=True)
+            self._falar_texto(msg)
+            terminar()
+            return
+        if pede_sintetizar_voz(texto):
             if limpar_entrada:
                 self._clear_input()
             self._add_message("Você", texto, is_user=True)
-            self._add_message("Viviane", "Standby. Microfone desligado.", is_assistant=True)
-            self._set_status("Standby. Microfone desligado", self.colors["muted"])
-            self._atualizar_botao_voz()
+            self._set_busy(True, "Sintetizando voz...", self.colors["warn"])
+
+            def sintetizar() -> None:
+                try:
+                    resultado = sintetizar_voz_dono()
+                    msg = str(resultado.get("mensagem") or "Pronto.")
+                except Exception as exc:
+                    msg = f"Não consegui sintetizar a voz: {exc}"
+
+                def done() -> None:
+                    self._add_message("Viviane", msg, is_assistant=True)
+                    self._falar_texto(msg.split(".")[0] + ".")
+                    self._set_busy(False, "Diga Viviane ou bata duas palmas", self.colors["success"])
+                    terminar()
+
+                self.after(0, done)
+
+            threading.Thread(target=sintetizar, daemon=True, name="sintese-voz").start()
+            return
+        if pede_finalizar_cadastro_voz(texto):
+            if limpar_entrada:
+                self._clear_input()
+            self._add_message("Você", texto, is_user=True)
+            if self.escuta is not None and getattr(self.escuta, "_cadastrando", False):
+                self.escuta._finalizar_cadastro_voz()
+            else:
+                self._add_message(
+                    "Viviane",
+                    "Ainda não estou no modo de cadastro. Digite cadastrar minha voz primeiro.",
+                    is_assistant=True,
+                )
+            terminar()
+            return
+        if pede_cadastrar_voz(texto):
+            if limpar_entrada:
+                self._clear_input()
+            self._add_message("Você", texto, is_user=True)
+            if self.escuta is not None and hasattr(self.escuta, "_iniciar_cadastro_voz"):
+                if not getattr(self.escuta, "_cadastrando", False):
+                    self.escuta._iniciar_cadastro_voz()
+            guia = (
+                "Perfeito. Leia este texto em voz alta, sem pressa, perto do microfone. "
+                "Eu só escuto — não interrompo.\n\n"
+                f"{TEXTO_CADASTRO}\n\n"
+                f"Quando terminar, diga: {COMANDO_FINALIZAR}"
+            )
+            self._add_message("Viviane", guia, is_assistant=True)
+            self._falar_texto(
+                "Perfeito. Leia o texto na tela até o fim. Quando terminar, diga: "
+                "pode gravar e guardar a minha voz no banco."
+            )
+            terminar()
+            return
+        if pede_standby(texto):
+            if limpar_entrada:
+                self._clear_input()
+            self._add_message("Você", texto, is_user=True)
+            self._ligar_standby()
             terminar()
             return
         from core.escuta import extrair_chamada
@@ -1142,6 +1595,7 @@ class VivianeApp(ctk.CTk):
         self._set_busy(True, "Processando...", self.colors["accent"])
 
         def worker() -> None:
+            self._aplicar_modo()
             try:
                 resposta = self.assistente.executar_comando(texto, falar_resposta=False) or ""
             except Exception as e:
@@ -1153,8 +1607,19 @@ class VivianeApp(ctk.CTk):
                 except Exception:
                     pass
                 texto_fala = resposta.strip() or "Sem resposta."
+                primeira = texto_fala.splitlines()[0]
+                if "favoritos, na lista ao lado" in primeira:
+                    self._mostrar_favoritos()
+                    texto_fala = primeira
+                elif texto_fala.startswith("São ") and "\n1. " in texto_fala:
+                    self._mostrar_lista_lateral()
+                    texto_fala = primeira
+                elif getattr(self, "_vista", "") == "favoritos":
+                    self._mostrar_favoritos()
                 self._add_message("Viviane", texto_fala, is_assistant=True)
-                self._falar_texto(texto_fala)
+                linhas = texto_fala.splitlines()
+                fala = linhas[0] if len(linhas) > 4 else texto_fala
+                self._falar_texto(fala)
                 self._set_busy(False, "Pronta para ajudar", self.colors["success"])
                 terminar()
 

@@ -37,7 +37,7 @@ _GRUPOS: dict[str, tuple[str, str, tuple[str, ...]]] = {
         "ativar o som", "desmutar", "tirar do mudo", "ativa o som", "liga o som",
     )),
     "mudo": ("mudo", "mutar", (
-        "sem som", "silenciar", "mutar", "tira o som", "mudo", "muta",
+        "sem som", "silenciar", "mutar", "tira o som", "mudo", "muta", "mute",
     )),
     "sair_cheia": ("minimizar", "sair tela cheia", (
         "sair da tela cheia", "sai da tela cheia", "tira a tela cheia", "tirar a tela cheia",

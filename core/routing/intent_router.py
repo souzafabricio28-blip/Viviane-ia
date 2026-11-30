@@ -144,7 +144,7 @@ def _match_cumprimento(c: str) -> dict | None:
 
 def _match_shutdown_timer(c: str) -> dict | None:
     verbo = _re.search(r"\bdeslig(?:a|ue|ar)\b", c)
-    if not verbo:
+    if not verbo or _re.search(r"\b(?:tv|tvbox|caixa)\b", c):
         return None
     if any(p in c for p in (" em ", " daqui ")):
         nums = _re.findall(r"(\d+)", c)
@@ -188,7 +188,7 @@ def _match_sistema_controle(c: str) -> dict | None:
         (["reiniciar"], "reiniciar"),
         (["aumentar volume", "aumentar som", "volume mais alto", "aumenta o volume", "aumenta volume", "aumentar o volume", "aumentar o som", "subir volume", "subir o volume", "aumenta"], "aumentar volume"),
         (["diminuir volume", "diminuir som", "volume mais baixo", "abaixar", "diminui o volume", "diminui volume", "volume mais baixo", "tirar volume", "diminuir o volume", "diminui o som", "abaixar volume", "abaixar o volume", "diminuir"], "diminuir volume"),
-        (["mutar", "silenciar", "sem som", "mudo", "muta"], "mutar"),
+        (["mutar", "silenciar", "sem som", "mudo", "muta", "mute"], "mutar"),
         (["print", "capturar tela", "tirar print", "screenshot", "foto da tela", "tira print"], "print"),
         (["minimizar tudo", "mostrar area de trabalho", "mostrar área de trabalho", "limpar tela", "minimiza tudo"], "minimizar tudo"),
         (["maximizar a tela", "maximizar tela", "maximize a tela", "maximize tela", "maximiza a tela", "maximizar a janela", "maximizar janela"], "maximizar janela"),

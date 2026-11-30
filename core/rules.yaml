@@ -615,3 +615,23 @@ intents:
   - 'regedit '
   - 'chave do registro '
   param: chave
+- name: jarvis
+  type: keyword
+  words:
+  - conte uma piada
+  - me faca rir
+  - me faça rir
+  - wikipedia
+  - buscar no youtube
+  - pesquise no youtube
+  - abrir google
+  - abrir github
+  - abrir stackoverflow
+  - do you remember
+  - remember that
+  - voce esta ai
+  - você está aí
+  - jarvis esta ai
+  - viviane esta ai
+  params:
+    acao: presenca

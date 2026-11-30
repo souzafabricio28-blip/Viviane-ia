@@ -52,12 +52,20 @@ def _fetch_page(ctx: ActionContext) -> str:
 
 
 def _previsao(ctx: ActionContext) -> str:
-    cidade = ctx.params.get("cidade") or "São Paulo"
+    from core.skills.clima import cidade_pedida
+
+    cidade = cidade_pedida(ctx.comando) or ctx.params.get("cidade") or "São Paulo"
     return ctx.clima.obter_previsao(cidade, falar_resultado=False)
 
 
 def _noticias(ctx: ActionContext) -> str:
     return ctx.noticias.obter_noticias(ctx.params.get("assunto", ""))
+
+
+def _jarvis(ctx: ActionContext) -> str:
+    from core.skills.jarvis import executar as executar_jarvis
+
+    return executar_jarvis(ctx.params, comando=ctx.comando)
 
 
 def _lembrete(ctx: ActionContext) -> str:
@@ -573,6 +581,7 @@ HANDLERS: dict[str, Handler] = {
     "smarthome_cena": _smarthome_cena,
     "tvbox": _tvbox,
     "rede_pc": _rede_pc,
+    "jarvis": _jarvis,
     "nao_entendi": _nao_entendi,
     "volume_total": _volume_total,
     "info_hardware": _info_hardware,

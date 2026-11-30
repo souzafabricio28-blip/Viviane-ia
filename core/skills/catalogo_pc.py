@@ -185,8 +185,10 @@ def montar_catalogo() -> list[tuple[str, str, str]]:
         ),
         (
             "Controle da própria Viviane",
-            "'pare' ou 'cala a boca' interrompe minha fala (também o botão PARAR ou a tecla Esc). "
-            "'standby' me para e desliga o microfone. Digite Viviane para eu voltar e ligar o microfone. "
+            "'pare' ou 'cala a boca' interrompe minha fala no meio da resposta (também o botão PARAR ou a tecla Esc). "
+            "O botão STANDBY liga e desliga o microfone. 'standby' faz o mesmo. Digite Viviane para eu voltar. "
+            "O que você pede e o que eu acho fica num banco. Se pedir igual de novo, eu uso o que já guardei. "
+            "'de novo' ou 'atualiza' faz eu buscar outra vez. "
             "Diga 'Viviane' uma vez. Eu fico acordada e os próximos pedidos não precisam do nome, "
             "nem de eu perguntar o comando. 'pode descansar' me faz esperar o nome de novo. "
             "O botão da esquerda liga e desliga o microfone. "

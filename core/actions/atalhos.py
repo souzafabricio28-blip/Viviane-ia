@@ -51,6 +51,18 @@ def parar_tudo() -> None:
     parar_fala()
 
 
+def _pede_encerrar(comando: str) -> bool:
+    """Fecha o programa só quando o pedido é para a própria Viviane.
+
+    'programar' não vale como 'programa', e desligar a TV não fecha ela.
+    """
+    if not re.search(r"\b(?:desligar|desliga|sair|parar|dormir|descansar)\b", comando):
+        return False
+    if re.search(r"\b(?:tv|tvbox|caixa)\b", comando):
+        return False
+    return re.search(r"\b(?:assistente|viviane|alexia|programa|sistema|tudo)\b", comando) is not None
+
+
 def resolver_atalho(comando: str) -> Atalho | None:
     cmd = (comando or "").lower().strip()
     if not cmd:
@@ -60,9 +72,8 @@ def resolver_atalho(comando: str) -> Atalho | None:
         parar_tudo()
         return Atalho("Parei de falar.", registrar=False, falar=False)
 
-    if any(p in cmd for p in ("desligar", "sair", "parar", "dormir", "descansar")):
-        if any(p in cmd for p in ("assistente", "viviane", "alexia", "programa", "sistema", "tudo")):
-            return Atalho("Desligando.", encerrar=True, registrar=False)
+    if _pede_encerrar(cmd):
+        return Atalho("Desligando.", encerrar=True, registrar=False)
 
     if "hora" in cmd or "que horas" in cmd:
         hora = datetime.now().strftime("%H:%M")

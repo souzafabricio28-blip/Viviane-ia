@@ -1,8 +1,9 @@
 """Controle da TV box RPC Plus pela rede, pelo mesmo ADB usado na casa.
 
-A caixa fica em 192.168.2.100 (o Wi-Fi .103 é o mesmo aparelho). Apagar a tela
-só corta a imagem HDMI e deixa a rede de pé. Desligar de vez corta a energia
-e o Wake-on-LAN não acorda essa placa: aí só o controle físico liga.
+A caixa fica em 192.168.2.114 no cabo (DHCP). O Wi-Fi antigo (.103) e o IP
+fixo antigo (.100) podem sumir. Apagar a tela só corta a imagem HDMI e deixa
+a rede de pé. Desligar de vez corta a energia e o Wake-on-LAN não acorda
+essa placa: aí só o controle físico liga.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -39,7 +41,9 @@ _ACOES = (
     (("reiniciar", "reinicie", "reboot"), "reiniciar"),
     (("apagar a tela", "apagar a imagem", "apaga a tela", "apaga a imagem", "desligar a tela", "desliga a tela"), "apagar"),
     (("acender", "ligar a tela", "liga a tela", "ligar a tv", "liga a tv", "acordar a tv", "acorda a tv"), "acender"),
-    (("desligar", "desliga"), "desligar"),
+    (("desligar a tv", "desliga a tv", "desligar a tv box", "desliga a tv box",
+      "desligar a caixa", "desliga a caixa", "desligar o aparelho", "desliga o aparelho",
+      "desligar tvbox", "desliga tvbox", "desligar tv box", "desliga tv box"), "desligar"),
     (("voltar rapido", "retroceder", "rebobinar"), "retroceder"),
     (("avancar rapido", "adiantar"), "adiantar"),
     (("zoom mais", "aumentar o zoom", "aproxima"), "zoom_mais"),
@@ -50,12 +54,12 @@ _ACOES = (
     (("pagina acima", "pagina mais", "sobe a pagina", "scroll para cima", "rolar para cima", "rola para cima"), "pagina_acima"),
     (("pagina abaixo", "pagina menos", "desce a pagina", "scroll para baixo", "rolar para baixo", "rola para baixo", "scroll abaixo", "descer a pagina", "scroll", "pagina inteira"), "pagina_abaixo"),
     (("volume mais", "aumentar o volume", "aumenta o volume", "sobe o volume"), "volume_mais"),
-    (("volume menos", "diminuir o volume", "diminui o volume", "abaixa o volume"), "volume_menos"),
+    (("volume menos", "diminuir o volume", "diminui o volume", "abaixa o volume", "baixar o volume", "baixar volume", "baixa o volume"), "volume_menos"),
     (("play", "pausar", "pausa", "pause", "continuar", "pare o video", "para o video", "pare o youtube", "para o youtube", "parar o youtube"), "play"),
     (("parar o video", "parar o filme", "stop"), "stop"),
     (("proximo", "proxima", "avancar"), "proximo"),
     (("anterior", "faixa anterior", "musica anterior"), "anterior"),
-    (("mudo", "mutar", "silenciar", "sem som"), "mudo"),
+    (("mudo", "mutar", "muda", "mute", "mutem", "silenciar", "sem som", "deixa muda", "deixe muda", "fica muda"), "mudo"),
     (("menu",), "menu"),
     (("mouse", "cursor"), "mouse"),
     (("configuracoes", "configuracao", "ajustes"), "ajustes"),
@@ -92,7 +96,7 @@ _ACOES = (
     (("tela inicial", "ir para home", "botao home", "casinha", "inicio", "home"), "home"),
     (("voltar",), "voltar"),
     (("botao power", "tecla power", "botao de energia", "power"), "power"),
-    (("status", "esta ligada", "ta ligada", "tá ligada", "como esta"), "status"),
+    (("status", "esta ligada", "ta ligada", "tá ligada", "tv esta ligada", "tv ta ligada"), "status"),
 )
 
 # Tecla que o `input keyevent` desta caixa entende. As com nome são as do mapa dela.
@@ -205,11 +209,78 @@ def fala_da_tv(texto: str) -> bool:
     ))
 
 
-def _pedido_pausa(texto: str) -> bool:
-    """Parar ou pausar um vídeo. 'para a esquerda' continua sendo a seta."""
+def _minutos_pedidos(texto: str) -> int | None:
+    """'30 mn', '30 min', 'meia hora' ou '2 horas'."""
+    if re.search(r"\bmeia hora\b", texto):
+        return 30
+    horas = re.search(r"\b(\d+)\s*(?:horas?|h)\b", texto)
+    if horas:
+        return max(1, min(24 * 60, int(horas.group(1)) * 60))
+    minutos = re.search(r"\b(\d+)\s*(?:minutos?|mins?|mn)\b", texto)
+    if minutos:
+        return max(1, min(24 * 60, int(minutos.group(1))))
+    return None
+
+
+def _pedido_agenda(texto: str) -> dict | None:
+    """'agende para desligar a tv em 30 mn' marca a hora. Não é pausa."""
+    c = _ajeita_comando(texto)
+    if _tela_do_pc(c) or not re.search(r"\b(?:tv|tvbox|caixa)\b", c):
+        return None
+    if re.search(r"\b(?:cancel\w*|desmarca\w*)\b", c) and re.search(r"\b(?:deslig|apag|agenda)\b", c):
+        return {"intent": "tvbox", "parametros": {"acao": "cancelar_agenda"}}
+    if not re.search(r"\b(?:deslig\w*|apag\w*)\b", c):
+        return None
+    if not (
+        re.search(r"\b(?:agend\w*|program\w*|marque|marca|daqui|dentro)\b", c)
+        or re.search(r"\bem\b", c)
+    ):
+        return None
+    minutos = _minutos_pedidos(c)
+    if not minutos:
+        return None
+    modo = "desligar" if re.search(r"\btv\s*box\b|\btvbox\b", c) else "apagar"
+    return {"intent": "tvbox", "parametros": {"acao": "agendar", "valor": str(minutos), "onde": modo}}
+
+
+def _e_previsao(texto: str) -> bool:
+    """Pergunta de clima. 'para Jandira' aqui é a cidade, não o botão de pausa."""
+    c = _sem_acento(texto)
+    return re.search(r"\b(?:previs\w*|clima|temperatura|vai chover|como esta o tempo)\b", c) is not None
+
+
+def _para_e_verbo(texto: str) -> bool:
+    """'para' só é pausa no começo da frase. No meio, é preposição: 'tempo para Jandira'."""
+    palavras = re.findall(r"[a-z0-9]+", texto)
+    if "para" not in palavras:
+        return False
+    i = palavras.index("para")
+    if i > 1:
+        return False
     if re.search(r"(?<![a-z])para(?![a-z])\s+(?:a\s+|o\s+)?(?:esquerda|direita|cima|baixo)", texto):
         return False
-    if not re.search(r"(?<![a-z])(?:pare|parar|pausa|pausar|pause|stop|para)(?![a-z])", texto):
+    resto = palavras[i + 1:]
+    if any(p in texto for p in ("youtube", "you tube", "video", "filme", "desenho")):
+        return True
+    if not resto:
+        return True
+    if re.match(r"(?:deslig|apag|liga|abr|coloc|aument|diminu|baixar|subir|quando|onde|que|quem|qual|como)", resto[0]):
+        return False
+    if resto[0] in {"a", "o", "os", "as"} and len(resto) > 1 and resto[1] not in {"tv", "caixa", "tela"}:
+        return False
+    return True
+
+
+def _pedido_pausa(texto: str) -> bool:
+    """Parar ou pausar um vídeo. 'para a esquerda' e 'agende para desligar' não são pausa."""
+    if _e_previsao(texto):
+        return False
+    if re.search(r"(?<![a-z])para(?![a-z])\s+(?:a\s+|o\s+)?(?:esquerda|direita|cima|baixo)", texto):
+        return False
+    if re.search(r"\bpara\s+(?:deslig|apag|lig|abr|coloc|aument|diminu|baixar|subir)\w*", texto):
+        texto = re.sub(r"\bpara\b", " ", texto)
+    tem_pausa = re.search(r"(?<![a-z])(?:pare|parar|pausa|pausar|pause|stop)(?![a-z])", texto)
+    if not tem_pausa and not _para_e_verbo(texto):
         return False
     if any(p in texto for p in ("youtube", "you tube", "video", "filme", "desenho")):
         return True
@@ -217,10 +288,11 @@ def _pedido_pausa(texto: str) -> bool:
 
 
 def _contem(texto: str, frase: str) -> bool:
-    """'desligar' não pode disparar o comando 'ligar'. Palavra curta não casa no meio de outra."""
+    """'desligar' não casa dentro de 'desligado'. 'ligar' não dispara em 'desligar'."""
     if frase.startswith("liga"):
-        return re.search(rf"(?<!des){re.escape(frase)}", texto) is not None
-    if " " not in frase and len(frase) <= 6:
+        return re.search(rf"(?<!des)(?<![a-z0-9]){re.escape(frase)}(?![a-z0-9])", texto) is not None
+    if " " not in frase:
+        # Sempre borda de palavra: "desliga" ≠ "desligado", "mute" ≠ "muted".
         return re.search(rf"(?<![a-z0-9]){re.escape(frase)}(?![a-z0-9])", texto) is not None
     return frase in texto
 
@@ -399,9 +471,12 @@ _CONTROLES_DA_TELA = (
       "sobe o som", "som mais alto", "mais alto", "deixa mais alto"), "volume_mais"),
     (("volume menos", "diminuir o volume", "diminui o volume", "diminuir volume", "diminui volume",
       "abaixa o volume", "abaixar o volume", "abaixar volume", "diminuir o som", "diminui o som",
-      "abaixa o som", "som mais baixo", "mais baixo", "deixa mais baixo", "abaixa"), "volume_menos"),
+      "abaixa o som", "som mais baixo", "mais baixo", "deixa mais baixo", "abaixa",
+      "baixar o volume", "baixar volume", "baixa o volume", "baixa volume"), "volume_menos"),
     (("ativar o som", "desmutar", "tirar do mudo", "ativa o som", "liga o som"), "ativar_som"),
-    (("mudo", "mutar", "silenciar", "sem som", "tira o som", "muta"), "mudo"),
+    (("mudo", "mutar", "muda", "mute", "mutem", "silenciar", "sem som", "tira o som", "muta",
+      "mute o volume", "muta o volume", "coloca no mudo", "volume zero",
+      "deixa muda", "deixe muda", "fica muda", "fique muda"), "mudo"),
     (("canal mais", "proximo canal", "canal acima", "sobe o canal"), "canal_mais"),
     (("canal menos", "canal anterior", "canal abaixo", "desce o canal"), "canal_menos"),
     (("proximo video", "proxima video", "proximo", "proxima"), "proximo"),
@@ -442,9 +517,155 @@ def _controle_da_tela(texto: str) -> str | None:
     return None
 
 
+def _degrau(percent: int) -> int:
+    """0, 5, 10, 15 … 100."""
+    percent = max(0, min(100, int(percent)))
+    return int((percent + 2) // 5 * 5)
+
+
+def indice_do_percent(percent: int, topo: int = 15) -> int:
+    """A caixa mede o som de 0 a 15. O número pedido entra direto, sem %."""
+    if topo <= 0:
+        return 0
+    numero = max(0, min(100, int(percent)))
+    return min(topo, int(numero * topo / 100 + 0.5))
+
+
+def percent_do_indice(indice: int, topo: int = 15) -> int:
+    if topo <= 0:
+        return 0
+    return _degrau(indice * 100 / topo)
+
+
+def indice_do_passo(
+    nivel: int,
+    topo: int = 15,
+    anterior: int | None = None,
+    indice_anterior: int | None = None,
+) -> int:
+    """Sobe ou desce o som de verdade quando o passo de 5 cairia no mesmo índice."""
+    nivel = _degrau(nivel)
+    indice = indice_do_percent(nivel, topo)
+    if anterior is None or indice_anterior is None or topo <= 0:
+        return indice
+    anterior = _degrau(anterior)
+    indice_anterior = max(0, min(topo, int(indice_anterior)))
+    if nivel == anterior:
+        return indice_anterior
+    if nivel > anterior and indice <= indice_anterior and indice_anterior < topo:
+        return indice_anterior + 1
+    if nivel < anterior and indice_anterior > 0 and indice >= indice_anterior:
+        return indice_anterior - 1
+    if anterior - nivel == 5 and indice < indice_anterior - 1 and indice_anterior > 0:
+        return indice_anterior - 1
+    return indice
+
+
+def _pedido_lista(texto: str) -> bool:
+    from core.skills.catalogo_tv import pedido_de_lista
+
+    return pedido_de_lista(texto)
+
+
+def _pedido_canal(texto: str) -> dict | None:
+    """Número ou nome: 'canal 12' e 'ir para o canal cinemax'."""
+    if _tela_do_pc(texto):
+        return None
+    if any(p in texto for p in (
+        "canal mais", "canal menos", "canal acima", "canal abaixo",
+        "proximo canal", "canal anterior",
+    )):
+        return None
+    if re.search(r"\b(?:qual|que)\s+canal\b", texto) or "canal atual" in texto or "canal esta" in texto:
+        return {"intent": "tvbox", "parametros": {"acao": "canal_atual"}}
+    if any(p in texto for p in ("copia da tv", "copiar a tv", "atualizar os canais", "atualiza os canais", "atualizar catalogo")):
+        return {"intent": "tvbox", "parametros": {"acao": "copiar_tv"}}
+    numero = re.search(r"\bcanal\b(?:\s+[a-z]+){0,4}\s+(\d{1,4})\b", texto)
+    if numero:
+        return {"intent": "tvbox", "parametros": {"acao": "canal", "valor": numero.group(1)}}
+    if not re.search(r"\bcanal\b", texto):
+        return None
+    nome = re.sub(r"^.*\bcanal\b", "", texto).strip()
+    nome = re.sub(r"^(?:para|pro|pra|no|na|o|a|do|da|de)\s+", "", nome).strip()
+    nome = re.sub(r"\b(?:na tv box|na tv|tv box|por favor)\b", "", nome).strip(" .,")
+    if len(nome) < 2:
+        return {"intent": "tvbox", "parametros": {"acao": "canal_atual"}}
+    return {"intent": "tvbox", "parametros": {"acao": "canal", "valor": nome}}
+
+
+def _pedido_casa(texto: str) -> dict | None:
+    """Pergunta sobre som, imagem ou horário. A resposta sai da Casa, sem varrer a grade."""
+    if _tela_do_pc(texto):
+        return None
+    if re.search(r"\b(?:qual|quanto)\b", texto) and re.search(r"\b(?:volume|som)\b", texto):
+        return {"intent": "tvbox", "parametros": {"acao": "som_atual"}}
+    if re.search(r"\b(?:imagem|tela)\b", texto) and re.search(r"\b(?:acesa|apagada|ligada|desligada)\b", texto):
+        return {"intent": "tvbox", "parametros": {"acao": "aparelho"}}
+    if re.search(r"\b(?:agend\w*|horario)\b", texto) and re.search(r"\b(?:deslig\w*|apag\w*)\b", texto):
+        return {"intent": "tvbox", "parametros": {"acao": "aparelho"}}
+    return None
+
+
+def _pedido_volume(texto: str) -> dict | None:
+    """'volume 40' usa o número digitado. O % não entra na conta."""
+    if _tela_do_pc(texto):
+        return None
+    if not re.search(r"\b(?:volume|som)\b", texto):
+        return None
+    if any(p in texto for p in ("maximo", "no talo", "minimo", "mudo", "mutar", "muda", "mute")):
+        return None
+    achado = re.search(r"(\d{1,3})", texto)
+    if not achado:
+        return None
+    numero = _degrau(int(achado.group(1)))
+    return {
+        "intent": "tvbox",
+        "parametros": {"acao": "volume_set", "valor": str(numero)},
+    }
+
+
+def _ajeita_comando(texto: str) -> str:
+    c = _sem_acento(texto)
+    c = re.sub(r"\bvolum\b", "volume", c)
+    c = re.sub(r"\bmute\b", "mudo", c)
+    c = re.sub(r"\bmutem\b", "mudo", c)
+    c = re.sub(
+        r"^(?:preciso que|quero que|pode|poderia|por favor|faz favor)[\s,]+",
+        "",
+        c,
+    )
+    c = re.sub(r"\boo\b", "o", c)
+    return c.strip()
+
+
 def interpretar_tvbox(texto: str) -> dict | None:
     """Devolve a intent se a frase for um comando da TV box. None se for outra coisa."""
-    c = _sem_acento(texto)
+    c = _ajeita_comando(texto)
+    # Microfone é da Viviane, não da TV — nunca vira comando da caixa.
+    if re.search(r"\b(?:microfone|mic)\b", c):
+        return None
+    agenda = _pedido_agenda(c)
+    if agenda:
+        return agenda
+    if _pedido_lista(c):
+        return {"intent": "tvbox", "parametros": {"acao": "listar_canais"}}
+    from core.skills.catalogo_tv import entender_canal, entender_favorito
+
+    favorito = entender_favorito(c)
+    if favorito:
+        return {"intent": "tvbox", "parametros": favorito}
+    lido = entender_canal(c)
+    if lido:
+        return {"intent": "tvbox", "parametros": lido}
+    canal = _pedido_canal(c)
+    if canal:
+        return canal
+    casa = _pedido_casa(c)
+    if casa:
+        return casa
+    volume = _pedido_volume(c)
+    if volume:
+        return volume
     if _pedido_pausa(c):
         return {"intent": "tvbox", "parametros": {"acao": "play"}}
     rolagem = _pedido_scroll(c)
@@ -500,11 +721,15 @@ def interpretar_tvbox(texto: str) -> dict | None:
             acao = "digitar"
             valor = numero.group(1)
         else:
-            acao = "status"
+            acao = ""
             for frases, nome in _ACOES:
                 if any(_contem(c, frase) for frase in frases):
                     acao = nome
                     break
+            if not acao:
+                if "?" in c or any(p in c for p in ("consegue", "voce sabe", "como faco")):
+                    return None
+                return {"intent": "tvbox", "parametros": {"acao": "conectado"}}
     params: dict = {"acao": acao}
     if vezes > 1 and acao in _TECLAS:
         params["vezes"] = vezes
@@ -523,12 +748,55 @@ def achar_adb() -> str:
     return "adb"
 
 
+def _arquivo_host() -> Path:
+    from core.skills.catalogo_tv import arquivo_catalogo
+
+    return arquivo_catalogo().with_name("host.json")
+
+
+def _candidatos_host(preferido: str | None = None) -> list[str]:
+    """Ordem: cache → TVBOX_HOST → lista fixa da casa."""
+    vistos: list[str] = []
+    for bruto in (
+        preferido,
+        settings.tvbox_host,
+        *(p.strip() for p in os.environ.get("TVBOX_HOSTS", "192.168.2.114,192.168.2.103,192.168.2.100").split(",")),
+    ):
+        ip = (bruto or "").strip()
+        if ip and ip not in vistos:
+            vistos.append(ip)
+    try:
+        dados = json.loads(_arquivo_host().read_text(encoding="utf-8"))
+        cache = str((dados or {}).get("host") or "").strip()
+        if cache:
+            vistos = [cache] + [h for h in vistos if h != cache]
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        pass
+    return vistos
+
+
+def _guardar_host(host: str) -> None:
+    caminho = _arquivo_host()
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    caminho.write_text(json.dumps({"host": host}, ensure_ascii=False), encoding="utf-8")
+
+
 class TvBox:
     def __init__(self, host: str | None = None, port: int | None = None, executar=None):
-        self.host = host or settings.tvbox_host
         self.port = int(port or settings.tvbox_port)
-        self.serial = f"{self.host}:{self.port}"
         self._executar = executar
+        self._falhas = 0
+        inicial = host or settings.tvbox_host
+        if host is None:
+            try:
+                dados = json.loads(_arquivo_host().read_text(encoding="utf-8"))
+                cache = str((dados or {}).get("host") or "").strip()
+                if cache:
+                    inicial = cache
+            except (OSError, json.JSONDecodeError, TypeError, ValueError):
+                pass
+        self.host = inicial
+        self.serial = f"{self.host}:{self.port}"
 
     def _adb(self, *args: str, timeout: int = 25) -> tuple[int, str]:
         if self._executar is not None:
@@ -545,9 +813,53 @@ class TvBox:
             return 1, "a tv box demorou demais para responder"
         return proc.returncode, ((proc.stdout or "") + (proc.stderr or "")).strip()
 
+    def _aplicar_host(self, host: str) -> None:
+        self.host = host
+        self.serial = f"{self.host}:{self.port}"
+
+    def resolver_host(self, *, forcar: bool = False) -> str:
+        """Achou a RPC Plus na rede (preferindo cabo). Grava o IP em host.json."""
+        if not forcar and self._ligada():
+            return self.host
+        vivos: list[tuple[str, str, bool]] = []  # host, modelo, tem eth0
+        for ip in _candidatos_host(self.host):
+            serial = f"{ip}:{self.port}"
+            self._adb("connect", serial, timeout=8)
+            _, estado = self._adb("-s", serial, "get-state", timeout=8)
+            if "device" not in estado or "offline" in estado:
+                continue
+            modelo = self._adb("-s", serial, "shell", "getprop ro.product.model", timeout=8)[1].strip()
+            ifaces = self._adb("-s", serial, "shell", "ip -o -4 addr show", timeout=8)[1]
+            tem_eth = "eth0" in ifaces and ip in ifaces
+            vivos.append((ip, modelo, tem_eth))
+        if not vivos:
+            self._falhas += 1
+            return self.host
+        vivos.sort(key=lambda item: (0 if "rpc" in item[1].lower() else 1, 0 if item[2] else 1, item[0]))
+        escolhido = vivos[0][0]
+        self._aplicar_host(escolhido)
+        _guardar_host(escolhido)
+        self._falhas = 0
+        return escolhido
+
     def conectar(self) -> str:
+        """Mantém a sessão. Se já está em device, não reconecta."""
+        if self._ligada():
+            self._falhas = 0
+            return "conectada"
+        if self._falhas >= 2:
+            self.resolver_host(forcar=True)
         _, saida = self._adb("connect", self.serial)
-        return saida
+        if self._ligada():
+            self._falhas = 0
+            _guardar_host(self.host)
+            return saida or "conectada"
+        self._falhas += 1
+        if self._falhas >= 2:
+            achado = self.resolver_host(forcar=True)
+            if self._ligada():
+                return f"reconectada em {achado}"
+        return saida or "sem resposta"
 
     def shell(self, comando: str) -> str:
         _, saida = self._adb("-s", self.serial, "shell", comando)
@@ -601,14 +913,226 @@ class TvBox:
             return "Recarreguei a página na TV."
         return "Não vi o botão de recarregar na tela da TV."
 
-    def ativar_som(self) -> str:
+    def _ler_volume(self) -> tuple[int, int]:
+        saida = self.shell("media volume --stream 3 --get")
+        achado = re.search(r"volume is (\d+) in range \[\d+\.\.(\d+)\]", saida)
+        if not achado:
+            return 0, 15
+        return int(achado.group(1)), int(achado.group(2))
+
+    def definir_volume(self, percent: int) -> str:
+        """De 0 a 100, de 5 em 5. 0 é mudo. Cada passo mexe no som da caixa."""
+        percent = _degrau(percent)
+        indice_lido, topo = self._ler_volume()
+        base_nivel, base_indice = self._base_do_volume(indice_lido, topo)
+        indice = indice_do_passo(percent, topo, base_nivel, base_indice)
         self._tecla(224)
-        saida = self.shell("dumpsys audio")
-        if "Muted: true" in saida or "muted: true" in saida.lower():
-            self._tecla(164)
-            return "Ativei o som da TV."
-        self._tecla(24)
-        return "O som da TV está ligado."
+        self.shell(f"media volume --stream 3 --set {indice}")
+        self._guardar_nivel(percent, indice)
+        from core.skills.casa import anotar_som
+
+        anotar_som(percent)
+        if percent == 0:
+            return "Volume da TV em 0, no mudo."
+        return f"Volume da TV em {percent}."
+
+    def ajustar_volume(self, delta: int) -> str:
+        return self.definir_volume(self._nivel_atual() + delta)
+
+    def _arquivo_nivel(self) -> Path:
+        from core.skills.catalogo_tv import arquivo_catalogo
+
+        return arquivo_catalogo().with_name("volume.json")
+
+    def _volume_no_arquivo(self) -> tuple[int, int | None] | None:
+        caminho = self._arquivo_nivel()
+        if not caminho.exists():
+            return None
+        try:
+            dados = json.loads(caminho.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError, TypeError, ValueError):
+            return None
+        if not isinstance(dados, dict) or "nivel" not in dados:
+            return None
+        indice = dados.get("indice")
+        try:
+            guardado = int(indice) if indice is not None else None
+        except (TypeError, ValueError):
+            guardado = None
+        return _degrau(int(dados["nivel"])), guardado
+
+    def _guardar_nivel(self, nivel: int, indice: int | None = None) -> None:
+        caminho = self._arquivo_nivel()
+        caminho.parent.mkdir(parents=True, exist_ok=True)
+        dados: dict = {"nivel": _degrau(nivel)}
+        if indice is not None:
+            dados["indice"] = int(indice)
+        caminho.write_text(json.dumps(dados), encoding="utf-8")
+
+    def _base_do_volume(self, indice_lido: int, topo: int) -> tuple[int, int]:
+        guardado = self._volume_no_arquivo()
+        if guardado is not None:
+            nivel, indice_salvo = guardado
+            if indice_salvo == indice_lido or (
+                indice_salvo is None and indice_do_percent(nivel, topo) == indice_lido
+            ):
+                return nivel, indice_lido
+        return percent_do_indice(indice_lido, topo), indice_lido
+
+    def _nivel_atual(self) -> int:
+        indice, topo = self._ler_volume()
+        nivel, _ = self._base_do_volume(indice, topo)
+        return nivel
+
+    def ir_canal(self, valor: str) -> str:
+        """Abre a grade do Stone TV e entra no canal pedido."""
+        nome = str(valor or "").strip()
+        if nome.isdigit():
+            from core.skills.catalogo_tv import carregar
+
+            canais = carregar().get("canais") or []
+            numero = int(nome)
+            if not canais:
+                return "Ainda não tenho a lista de canais da TV."
+            if 1 <= numero <= len(canais):
+                nome = canais[numero - 1]
+            else:
+                return f"A lista vai de 1 a {len(canais)}. Diga o número ou o nome."
+        from core.skills.catalogo_tv import carregar, casar_canal
+
+        copia = carregar()
+        oficial = casar_canal(nome, copia.get("canais") or []) or nome
+        if not oficial:
+            return self.ler_canal_atual()
+        return self._abrir_na_grade(oficial, copia.get("canais") or [])
+
+    def ler_canal_atual(self) -> str:
+        xml = self._abrir_grade()
+        from core.skills.catalogo_tv import canais_visiveis
+
+        visiveis = canais_visiveis(xml)
+        atual = next((item["nome"] for item in visiveis if item["focado"]), "")
+        if not atual and visiveis:
+            atual = visiveis[0]["nome"]
+        if atual:
+            from core.skills.casa import anotar_canal
+
+            anotar_canal(atual)
+            from core.skills.catalogo_tv import nome_falado
+
+            return f"O canal na tela é {nome_falado(atual)}."
+        return "Não consegui ler o canal na tela da TV."
+
+    def copiar_para_o_pc(self) -> str:
+        from core.skills.catalogo_tv import copiar_da_caixa
+
+        dados = copiar_da_caixa(self)
+        return (
+            f"Copiei {len(dados.get('canais') or [])} canais e "
+            f"{len(dados.get('apps') or [])} aplicativos da TV box para este computador."
+        )
+
+    def _teclar_numero(self, valor: str) -> str:
+        digitos = [c for c in str(valor) if c.isdigit()][:4]
+        if not digitos:
+            return "Diga o número do canal."
+        self._tecla(224)
+        for digito in digitos:
+            self._tecla(7 + int(digito))
+            time.sleep(0.12)
+        time.sleep(0.25)
+        self._tecla(23)
+        return f"Mudei para o canal {''.join(digitos)} na TV."
+
+    def _abrir_grade(self) -> str:
+        xml = self._ui()
+        if "recyclerCanais" in xml:
+            return xml
+        self._tecla(224)
+        time.sleep(0.3)
+        if "stonetv" not in self._pacote_aberto():
+            self._abrir_pacote("com.gnet.stonetv", "Stone TV")
+            time.sleep(2)
+        self._tecla(23)
+        time.sleep(0.8)
+        xml = self._ui()
+        if "recyclerCanais" not in xml:
+            self._tecla(23)
+            time.sleep(0.8)
+            xml = self._ui()
+        return xml
+
+    def _rolar_grade(self, direcao: str, curto: bool = False) -> None:
+        if curto and direcao == "sobe":
+            self.shell("input swipe 1068 180 1068 370 280")
+        elif curto:
+            self.shell("input swipe 1068 560 1068 370 280")
+        elif direcao == "sobe":
+            self.shell("input swipe 1068 180 1068 560 280")
+        else:
+            self.shell("input swipe 1068 560 1068 180 280")
+
+    def _abrir_na_grade(self, oficial: str, ordem: list[str]) -> str:
+        from core.skills.catalogo_tv import canais_visiveis, cruzou_o_alvo, indice, nome_falado, pulos_ate
+
+        falado = nome_falado(oficial)
+        xml = self._abrir_grade()
+        pagina: tuple[str, ...] = ()
+        fino = False
+        for _ in range(12):
+            visiveis = canais_visiveis(xml)
+            if self._entrar_no_item(oficial, visiveis):
+                from core.skills.casa import anotar_canal
+
+                anotar_canal(oficial)
+                return f"Troquei para o canal {falado}."
+            nomes = tuple(item["nome"] for item in visiveis)
+            if not nomes or nomes == pagina:
+                break
+            if pagina and cruzou_o_alvo(list(pagina), list(nomes), oficial, ordem):
+                fino = True
+                voltar = "sobe" if indice(nomes[0], ordem) > indice(oficial, ordem) else "desce"
+                self._rolar_grade(voltar, curto=True)
+                time.sleep(0.35)
+                pagina = nomes
+                xml = self._ui()
+                continue
+            pagina = nomes
+            pulo = pulos_ate(list(nomes), oficial, ordem, fino)
+            if pulo is None:
+                break
+            direcao, vezes, curto = pulo
+            for _ in range(vezes):
+                self._rolar_grade(direcao, curto)
+                time.sleep(0.22)
+            time.sleep(0.35)
+            xml = self._ui()
+        return f"Não achei o canal {falado} na tela da TV."
+
+    def _entrar_no_item(self, oficial: str, visiveis: list[dict]) -> bool:
+        item = self._item_do_nome(oficial, visiveis)
+        if not item:
+            return False
+        if not item["focado"]:
+            self._toque(item["x"], item["y"])
+            time.sleep(0.5)
+        self._tecla(23)
+        time.sleep(0.6)
+        return True
+
+    def _item_do_nome(self, oficial: str, visiveis: list[dict]) -> dict | None:
+        from core.skills.catalogo_tv import nome_canal
+
+        chave = nome_canal(oficial)
+        if not chave:
+            return None
+        return next((item for item in visiveis if nome_canal(item["nome"]) == chave), None)
+
+    def ativar_som(self) -> str:
+        indice, topo = self._ler_volume()
+        if percent_do_indice(indice, topo) == 0:
+            return self.definir_volume(50)
+        return f"O volume da TV já está em {percent_do_indice(indice, topo)}."
 
     def _reproduzindo(self) -> bool:
         saida = self.shell("dumpsys media_session")
@@ -646,6 +1170,26 @@ class TvBox:
             time.sleep(0.4)
 
     def executar(self, acao: str, vezes: int = 1, valor: str = "", tela_cheia: bool = False, onde: str = "") -> str:
+        if acao == "favoritar_canal":
+            from core.skills.catalogo_tv import adicionar_favorito
+
+            return adicionar_favorito(valor)
+        if acao == "desfavoritar_canal":
+            from core.skills.catalogo_tv import remover_favorito
+
+            return remover_favorito(valor)
+        if acao == "listar_favoritos":
+            from core.skills.catalogo_tv import texto_dos_favoritos
+
+            return texto_dos_favoritos()
+        if acao == "agendar":
+            from core.skills.agenda_tv import marcar
+
+            return marcar(onde or "apagar", int(valor or "0"))
+        if acao == "cancelar_agenda":
+            from core.skills.agenda_tv import cancelar
+
+            return cancelar()
         self.conectar()
         if acao == "ver_tela":
             return self.ver_tela()
@@ -670,21 +1214,50 @@ class TvBox:
             return self.avancar(vezes)
         if acao == "recarregar":
             return self.recarregar()
+        if acao == "canal":
+            return self.ir_canal(valor)
+        if acao == "listar_canais":
+            from core.skills.catalogo_tv import abrir_escolha, texto_da_lista
+
+            abrir_escolha()
+            return texto_da_lista()
+        if acao == "canal_atual":
+            from core.skills.casa import falar_agora
+
+            dito = falar_agora()
+            if dito:
+                return dito
+            return self.ler_canal_atual()
+        if acao == "som_atual":
+            from core.skills.casa import anotar_som, falar_som
+
+            dito = falar_som()
+            if dito:
+                return dito
+            nivel = self._nivel_atual()
+            anotar_som(nivel)
+            return falar_som()
+        if acao == "aparelho":
+            from core.skills.casa import falar_aparelho
+
+            return falar_aparelho()
+        if acao == "copiar_tv":
+            return self.copiar_para_o_pc()
+        if acao == "volume_set":
+            return self.definir_volume(int(valor or "0"))
         if acao == "volume_max":
-            self._tecla(224)
-            self._tecla(24, 15)
-            return "Deixei o volume da TV no máximo."
-        if acao == "volume_min":
-            self._tecla(224)
-            self._tecla(25, 15)
-            return "Deixei o volume da TV no mínimo."
+            return self.definir_volume(100)
+        if acao == "volume_min" or acao == "mudo":
+            return self.definir_volume(0)
         if acao == "ativar_som":
             return self.ativar_som()
+        if acao in ("canal_mais", "canal_menos"):
+            from core.skills.casa import esquecer_agora
+
+            esquecer_agora()
         if acao in ("volume_mais", "volume_menos"):
-            self._tecla(224)
-            self._tecla(_TECLAS[acao], max(1, vezes) * 3)
-            fala = _FALA.get(acao, acao)
-            return f"Ajustei {fala} na TV."
+            passo = 5 * max(1, vezes)
+            return self.ajustar_volume(passo if acao == "volume_mais" else -passo)
         if acao in ("pagina_abaixo", "pagina_acima"):
             self._rolar(acao, vezes)
             fala = _FALA.get(acao, acao)
@@ -698,6 +1271,9 @@ class TvBox:
             if vezes > 1:
                 return f"Apertei {fala} {vezes} vezes na TV box."
             return f"Apertei {fala} na TV box."
+        if acao == "conectado":
+            self.conectar()
+            return "Conectada na TV box. Manda o comando que eu executo aí."
         metodo = {
             "status": self.status,
             "acender": self.acender,
@@ -713,7 +1289,10 @@ class TvBox:
             "fixar_youtube": self.fixar_youtube,
             "memoria": self.memoria,
             "armazenamento": self.armazenamento,
-        }.get(acao, self.status)
+        }.get(acao)
+        if metodo is None:
+            self.conectar()
+            return "Estou conectada na TV box, mas não reconheci esse comando."
         try:
             return metodo()
         except Exception as exc:
@@ -725,6 +1304,7 @@ class TvBox:
         return "device" in saida and "offline" not in saida
 
     def status(self) -> str:
+        self.conectar()
         if not self._ligada():
             return "A TV box não respondeu. Se ela estiver desligada de vez, só o controle físico liga."
         modelo = self.shell("getprop ro.product.model").strip() or "RPC Plus"
@@ -735,18 +1315,27 @@ class TvBox:
             return "A TV box não respondeu. Desligada de vez, só o controle físico liga."
         self.shell(f"echo 0 | su 0 tee {_AVMUTE} >/dev/null")
         self._tecla(224)
+        from core.skills.casa import anotar_imagem
+
+        anotar_imagem("acesa")
         return "Acendi a tela da TV box."
 
     def apagar(self) -> str:
         if not self._ligada():
             return "A TV box já não está respondendo na rede."
         self.shell(f"echo 1 | su 0 tee {_AVMUTE} >/dev/null")
+        from core.skills.casa import anotar_imagem
+
+        anotar_imagem("apagada")
         return "Apaguei a imagem da TV box. O aparelho continua ligado na rede."
 
     def desligar(self) -> str:
         if not self._ligada():
             return "A TV box já não está respondendo na rede."
         self.shell("reboot -p")
+        from core.skills.casa import anotar_imagem
+
+        anotar_imagem("desligada")
         return "Desliguei a TV box. Por essa rede não consigo ligar de novo; o controle físico liga."
 
     def reiniciar(self) -> str:
@@ -758,11 +1347,17 @@ class TvBox:
     def youtube(self) -> str:
         self._tecla(224)
         self.shell(f"am start -n {_YOUTUBE}")
+        from core.skills.casa import anotar_app
+
+        anotar_app("YouTube")
         return "Abri o YouTube na TV box."
 
     def brave(self) -> str:
         self._tecla(224)
         self.shell(f"am start -n {_BRAVE}")
+        from core.skills.casa import anotar_app
+
+        anotar_app("Brave")
         return "Abri o Brave na TV box."
 
     def inicio_youtube(self) -> str:
@@ -778,6 +1373,9 @@ class TvBox:
         self.shell(
             f"am start -a android.intent.action.VIEW -d {_YOUTUBE_URL} -n {_BRAVE}"
         )
+        from core.skills.casa import anotar_app
+
+        anotar_app("YouTube no Brave")
         return "Abri o YouTube no Brave da TV box."
 
     def escuro(self) -> str:
@@ -963,6 +1561,10 @@ class TvBox:
         saida = self.shell(f"monkey -p {pacote} -c android.intent.category.LAUNCHER 1")
         if "No activities found" in saida or "aborted" in saida.lower():
             return f"Não achei o {nome} na TV box."
+        if nome.lower() not in ("stone tv", "stonetv"):
+            from core.skills.casa import anotar_app
+
+            anotar_app(nome)
         return f"Abri o {nome} na TV box."
 
     def fixar_youtube(self) -> str:
@@ -1120,3 +1722,27 @@ def _gb(kb: int) -> str:
     if abs(gb - round(gb)) < 0.15:
         return f"{round(gb)} GB"
     return f"{gb:.1f} GB".replace(".", ",")
+
+
+_mantendo = False
+
+
+def manter_conexao() -> None:
+    """Deixa o ADB na TV box enquanto a Viviane estiver aberta."""
+    global _mantendo
+    if _mantendo:
+        return
+    _mantendo = True
+
+    def ciclo() -> None:
+        caixa = TvBox()
+        while True:
+            try:
+                caixa.conectar()
+                if not caixa._ligada():
+                    caixa.resolver_host(forcar=True)
+            except Exception as exc:
+                log.debug("conexao tv: %s", exc)
+            time.sleep(20)
+
+    threading.Thread(target=ciclo, daemon=True, name="tvbox-conexao").start()
