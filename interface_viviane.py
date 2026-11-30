@@ -9,6 +9,7 @@ import threading
 import time
 import tkinter as tk
 import traceback
+import webbrowser
 from datetime import datetime
 
 _PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -652,14 +653,14 @@ class VivianeApp(ctk.CTk):
                 area_h = rect.bottom - rect.top
         except Exception:
             area_h = sh - 48
-        # desconta a barra de título e uma folga para as bordas
-        h = min(740, max(560, area_h - 70))
-        w = min(1180, max(900, sw - 60))
+        # Quase tela cheia — visual desktop do GitHub J.A.R.V.I.S.
+        h = max(600, area_h - 48)
+        w = max(1000, sw - 16)
         self._win_h = h
         x = max(0, (sw - w) // 2)
-        y = max(0, (area_h - h - 40) // 2)
+        y = max(0, (area_h - h - 8) // 2)
         self.geometry(f"{w}x{h}+{x}+{y}")
-        self.minsize(min(900, sw - 40), min(560, area_h - 70))
+        self.minsize(min(1000, sw - 40), min(600, area_h - 70))
 
     # ── Microfone sempre ligado ────────────────────────────────────────
 
@@ -735,149 +736,337 @@ class VivianeApp(ctk.CTk):
     # ── Construção da UI ──────────────────────────────────────────────
 
     def _build_ui(self) -> None:
-        self.grid_columnconfigure(2, weight=1)
+        """Desktop idêntico ao print do GitHub: só o jarvis1.jpg + hotspots + console ocultável."""
+        self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(0, weight=1)
+        self.configure(fg_color="#000000")
+        self.attributes("-fullscreen", False)
+        try:
+            self.state("zoomed")
+        except Exception:
+            pass
 
-        self.left = ctk.CTkFrame(self, width=420, corner_radius=0, fg_color=self.colors["panel"])
-        self.left.grid(row=0, column=0, sticky="nsew")
-        self.left.grid_propagate(False)
-        ctk.CTkFrame(self, width=2, corner_radius=0, fg_color=self.colors["accent"]).grid(
-            row=0, column=1, sticky="ns",
+        self._cena = tk.Canvas(self, bg="#000000", highlightthickness=0, bd=0, cursor="arrow")
+        self._cena.grid(row=0, column=0, sticky="nsew")
+        self._cena_photo = None
+        self._cena_geom = (0, 0, 0, 0)  # x,y,w,h da imagem dentro do canvas
+        self.hud_core = None
+        self._chat_aberto = False
+        self._cena.bind("<Configure>", lambda _e: self._pintar_cena_jarvis())
+        self._cena.bind("<Button-1>", self._clique_cena)
+        self.after(40, self._pintar_cena_jarvis)
+
+        # Console de voz: escondido por padrão (F2 ou clique em "jarvis display system")
+        self.main = ctk.CTkFrame(
+            self, width=380, height=420, corner_radius=0,
+            fg_color="#0A0E14", border_width=1, border_color="#00CFFF",
         )
-        self._build_left()
-
-        self.main = ctk.CTkFrame(self, corner_radius=0, fg_color=self.colors["bg"])
-        self.main.grid(row=0, column=2, sticky="nsew")
+        self.main.grid_propagate(False)
         self.main.grid_rowconfigure(1, weight=1)
         self.main.grid_columnconfigure(0, weight=1)
         self._build_main()
+        self.main.place_forget()
+
+        # Controles mínimos (não cobrem o visual)
+        barra = ctk.CTkFrame(self, height=34, corner_radius=0, fg_color="#000000")
+        barra.grid(row=1, column=0, sticky="ew")
+        self.status_label = ctk.CTkLabel(
+            barra, text="◆  BOOT", font=_fonte(11, True, FONTE_MONO), text_color="#00CFFF",
+        )
+        self.status_label.pack(side="left", padx=12)
+        self.voice_btn = ctk.CTkButton(
+            barra, text="○ MIC", width=70, height=26, corner_radius=0,
+            fg_color="transparent", hover_color="#111", border_width=1, border_color="#1A5A70",
+            text_color="#00CFFF", font=_fonte(10, True, FONTE_MONO), command=self._voz_ou_parar,
+        )
+        self.voice_btn.pack(side="right", padx=4, pady=4)
+        self.standby_btn = ctk.CTkButton(
+            barra, text="○ STBY", width=64, height=26, corner_radius=0,
+            fg_color="transparent", hover_color="#111", border_width=1, border_color="#444",
+            text_color="#888", font=_fonte(10, True, FONTE_MONO), command=self._alternar_standby,
+        )
+        self.standby_btn.pack(side="right", padx=2, pady=4)
+        self.modo_tv_btn = ctk.CTkButton(
+            barra, text="TV", width=48, height=26, corner_radius=0, font=_fonte(10, True),
+            command=lambda: self._definir_modo("tv"),
+        )
+        self.modo_tv_btn.pack(side="right", padx=2, pady=4)
+        self.modo_pc_btn = ctk.CTkButton(
+            barra, text="PC", width=48, height=26, corner_radius=0, font=_fonte(10, True),
+            command=lambda: self._definir_modo("pc"),
+        )
+        self.modo_pc_btn.pack(side="right", padx=2, pady=4)
+        ctk.CTkButton(
+            barra, text="CHAT", width=56, height=26, corner_radius=0,
+            fg_color="transparent", hover_color="#111", border_width=1, border_color="#00CFFF",
+            text_color="#00CFFF", font=_fonte(10, True, FONTE_MONO),
+            command=self._alternar_chat,
+        ).pack(side="right", padx=6, pady=4)
+        self._modo = "tv"
+        self._pintar_modo()
+
+        # Labels fantasma para o relógio (desenhados no canvas)
+        self.date_label = None
+        self.big_clock = None
+        self.big_clock_ref = None
+        self.clock_label = None
+        self.sys_cpu = None
+        self.sys_ram = None
+        self.sys_hdd = None
+        self.sys_pwr = None
+        self.left = self
+        self._vista = "favoritos"
+        self.bind("<F2>", lambda _e: self._alternar_chat())
+        self.bind("<F11>", lambda _e: self._tela_cheia())
 
         self._tick_clock()
         self._animar_hud()
 
-    def _build_left(self) -> None:
-        c = self.colors
+    def _tela_cheia(self) -> None:
+        try:
+            self.attributes("-fullscreen", not self.attributes("-fullscreen"))
+        except Exception:
+            pass
 
-        # Cabeçalho estilo STARK INDUSTRIES / JARVIS
-        brand = ctk.CTkFrame(self.left, fg_color="transparent")
-        brand.pack(fill="x", padx=16, pady=(12, 0))
-        topo_brand = ctk.CTkFrame(brand, fg_color="transparent")
-        topo_brand.pack(fill="x")
-        # Emblema visual do projeto J.A.R.V.I.S. (MIT — GauravSingh9356)
-        emblema = os.path.join(_PROJECT_ROOT, "assets", "jarvis_ref.jpg")
-        if os.path.isfile(emblema):
+    def _alternar_chat(self) -> None:
+        self._chat_aberto = not getattr(self, "_chat_aberto", False)
+        if self._chat_aberto:
+            self.main.place(relx=1.0, rely=0.08, anchor="ne", x=-16)
+            self.main.lift()
+        else:
+            self.main.place_forget()
+
+    def _hotspots_jarvis(self) -> list[dict]:
+        """Zonas clicáveis lidas do jarvis1.jpg (coordenadas 0–1)."""
+        return [
+            # Applications
+            {"id": "applications", "box": (0.02, 0.13, 0.13, 0.19), "acao": "applications"},
+            # Ícones ao lado de Applications (explorer / música / mail)
+            {"id": "app_folder", "box": (0.13, 0.13, 0.17, 0.19), "acao": "abrir_explorer"},
+            {"id": "app_music", "box": (0.17, 0.13, 0.21, 0.19), "acao": "media_play"},
+            {"id": "app_mail", "box": (0.21, 0.13, 0.25, 0.19), "acao": "abrir_url", "url": "https://mail.google.com"},
+            # Player iTunes / mídia
+            {"id": "media_prev", "box": (0.03, 0.20, 0.07, 0.28), "acao": "media_prev"},
+            {"id": "media_play", "box": (0.07, 0.20, 0.12, 0.28), "acao": "media_play"},
+            {"id": "media_next", "box": (0.12, 0.20, 0.16, 0.28), "acao": "media_next"},
+            {"id": "media_bar", "box": (0.03, 0.26, 0.24, 0.30), "acao": "abrir_spotify"},
+            # Bookmarks + redes
+            {"id": "bookmarks", "box": (0.12, 0.30, 0.24, 0.36), "acao": "bookmarks"},
+            {"id": "google", "box": (0.02, 0.30, 0.055, 0.36), "acao": "abrir_url", "url": "https://www.google.com"},
+            {"id": "facebook", "box": (0.055, 0.30, 0.09, 0.36), "acao": "abrir_url", "url": "https://www.facebook.com"},
+            {"id": "youtube", "box": (0.09, 0.30, 0.125, 0.36), "acao": "abrir_url", "url": "https://www.youtube.com"},
+            # Barra de apps no topo (centro)
+            {"id": "top_apps", "box": (0.32, 0.01, 0.68, 0.10), "acao": "applications"},
+            # Clima / data canto superior direito
+            {"id": "weather", "box": (0.78, 0.01, 0.98, 0.12), "acao": "clima"},
+            # Anel HUD (jarvis display)
+            {"id": "anel", "box": (0.52, 0.25, 0.78, 0.58), "acao": "chat"},
+            # open config
+            {"id": "config", "box": (0.70, 0.52, 0.92, 0.62), "acao": "config"},
+            # Telemetria CPU/RAM
+            {"id": "telemetria", "box": (0.04, 0.88, 0.45, 0.96), "acao": "diagnostico"},
+            # Start circular
+            {"id": "start", "box": (0.01, 0.90, 0.10, 0.99), "acao": "start_menu"},
+            # Relógio → fala as horas
+            {"id": "relogio", "box": (0.05, 0.07, 0.40, 0.22), "acao": "horas"},
+        ]
+
+    def _clique_cena(self, event) -> None:
+        """Lê o clique na arte e dispara a ação do hotspot."""
+        x0, y0, iw, ih = getattr(self, "_cena_geom", (0, 0, 1, 1))
+        if iw < 2 or ih < 2:
+            return
+        rx = (event.x - x0) / iw
+        ry = (event.y - y0) / ih
+        if not (0 <= rx <= 1 and 0 <= ry <= 1):
+            return
+        for zona in self._hotspots_jarvis():
+            x1, y1, x2, y2 = zona["box"]
+            if x1 <= rx <= x2 and y1 <= ry <= y2:
+                self._executar_hotspot(zona)
+                return
+
+    def _executar_hotspot(self, zona: dict) -> None:
+        acao = zona.get("acao")
+        self._set_status(f"HUD · {zona.get('id', acao)}", self.colors["accent"])
+        if acao == "applications":
+            self._menu_applications()
+        elif acao == "bookmarks":
+            self._menu_bookmarks()
+        elif acao == "config":
+            self._open_settings()
+        elif acao == "chat":
+            if not self._chat_aberto:
+                self._alternar_chat()
+        elif acao == "clima":
+            self.enviar_comando("Qual a previsão do tempo em São Paulo?", limpar_entrada=False)
+            if not self._chat_aberto:
+                self._alternar_chat()
+        elif acao == "diagnostico":
+            self.enviar_comando("Faça um diagnóstico do sistema", limpar_entrada=False)
+            if not self._chat_aberto:
+                self._alternar_chat()
+        elif acao == "horas":
+            self.enviar_comando("Que horas são?", limpar_entrada=False)
+            if not self._chat_aberto:
+                self._alternar_chat()
+        elif acao == "abrir_url":
+            webbrowser.open(str(zona.get("url") or "https://www.google.com"))
+        elif acao == "abrir_explorer":
+            os.startfile(os.path.expanduser("~"))
+        elif acao == "abrir_spotify":
+            self._abrir_programa_hud("spotify")
+        elif acao == "media_play":
+            self._media_tecla("playpause")
+        elif acao == "media_prev":
+            self._media_tecla("prevtrack")
+        elif acao == "media_next":
+            self._media_tecla("nexttrack")
+        elif acao == "start_menu":
             try:
-                from PIL import Image
-                img = Image.open(emblema)
-                self._jarvis_img = ctk.CTkImage(light_image=img, dark_image=img, size=(42, 42))
-                ctk.CTkLabel(topo_brand, image=self._jarvis_img, text="").pack(side="left", padx=(0, 10))
+                import pyautogui
+                pyautogui.press("win")
             except Exception:
-                pass
-        titulos = ctk.CTkFrame(topo_brand, fg_color="transparent")
-        titulos.pack(side="left", fill="x", expand=True)
-        ctk.CTkLabel(
-            titulos, text="V.I.V.I.A.N.E", font=_fonte(26, True), text_color=c["accent"],
-        ).pack(anchor="w")
-        ctk.CTkLabel(
-            titulos, text="VIRTUAL INTELLIGENCE  //  VOICE INTERFACE",
-            font=_fonte(9, False, FONTE_MONO), text_color=c["muted"],
-        ).pack(anchor="w")
-        ctk.CTkLabel(
-            brand, text="SYS  ONLINE   ·   JARVIS PACK   ·   HUD v2",
-            font=_fonte(9, False, FONTE_MONO), text_color=c["accent_3"],
-        ).pack(anchor="w", pady=(2, 0))
+                os.system("start ")
 
-        # Linha de telemetria
-        tel = tk.Canvas(self.left, height=3, bg=c["panel"], highlightthickness=0, bd=0)
-        tel.pack(fill="x", padx=16, pady=(8, 4))
-        tel.create_rectangle(0, 1, 2000, 2, fill=c["accent"], outline="")
+    def _media_tecla(self, nome: str) -> None:
+        try:
+            import pyautogui
+            pyautogui.press(nome)
+            self._set_status(f"Mídia · {nome}", self.colors["success"])
+        except Exception as exc:
+            _log_error(str(exc), "media_tecla")
+            self._set_status("Mídia indisponível", self.colors["danger"])
 
-        # Arc Reactor (núcleo HUD)
-        reactor_wrap = ctk.CTkFrame(self.left, fg_color="transparent")
-        reactor_wrap.pack(pady=(2, 0))
-        self.hud_core = HudCore(reactor_wrap, self.nucleo, size=210, bg=c["panel"])
-        self.hud_core.pack()
-        self.hud_core.desenhar()
+    def _abrir_programa_hud(self, nome: str) -> None:
+        try:
+            from core.skills.pc_control import PCControl
+            PCControl().abrir_programa(nome)
+            self._set_status(f"Abrindo {nome}", self.colors["success"])
+        except Exception:
+            caminhos = {
+                "spotify": [
+                    os.path.expandvars(r"%APPDATA%\Spotify\Spotify.exe"),
+                    r"C:\Program Files\Spotify\Spotify.exe",
+                ],
+                "chrome": [
+                    r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                    r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+                ],
+            }
+            for c in caminhos.get(nome, []):
+                if os.path.isfile(c):
+                    os.startfile(c)
+                    return
+            webbrowser.open("https://open.spotify.com")
 
-        self.status_label = ctk.CTkLabel(
-            self.left, text="◆  BOOT SEQUENCE", font=_fonte(12, True, FONTE_MONO),
-            text_color=c["warn"], wraplength=380,
-        )
-        self.status_label.pack(pady=(2, 6))
+    def _menu_applications(self) -> None:
+        menu = tk.Menu(self, tearoff=0, bg="#0A0E14", fg="#00CFFF",
+                       activebackground="#06303C", activeforeground="#FFFFFF",
+                       font=(FONTE_MONO, 10))
+        itens = [
+            ("Chrome", lambda: self._abrir_programa_hud("chrome")),
+            ("Explorador", lambda: os.startfile(os.path.expanduser("~"))),
+            ("Calculadora", lambda: os.system("calc")),
+            ("Bloco de notas", lambda: os.system("notepad")),
+            ("Configurações Windows", lambda: os.system("start ms-settings:")),
+            ("Spotify", lambda: self._abrir_programa_hud("spotify")),
+            ("YouTube", lambda: webbrowser.open("https://www.youtube.com")),
+            ("Config Viviane", self._open_settings),
+        ]
+        for rotulo, cmd in itens:
+            menu.add_command(label=rotulo, command=cmd)
+        try:
+            menu.tk_popup(self.winfo_pointerx(), self.winfo_pointery())
+        finally:
+            menu.grab_release()
 
-        modos = ctk.CTkFrame(self.left, fg_color="transparent")
-        modos.pack(fill="x", padx=16, pady=(4, 0))
-        modos.grid_columnconfigure((0, 1), weight=1)
-        self.modo_tv_btn = ctk.CTkButton(
-            modos, text="TV BOX", height=34, corner_radius=0,
-            font=_fonte(13, True), command=lambda: self._definir_modo("tv"),
-        )
-        self.modo_tv_btn.grid(row=0, column=0, sticky="ew", padx=(0, 4))
-        self.modo_pc_btn = ctk.CTkButton(
-            modos, text="COMPUTADOR", height=34, corner_radius=0,
-            font=_fonte(12, True), command=lambda: self._definir_modo("pc"),
-        )
-        self.modo_pc_btn.grid(row=0, column=1, sticky="ew", padx=(4, 0))
-        self._modo = "tv"
-        self._pintar_modo()
+    def _menu_bookmarks(self) -> None:
+        menu = tk.Menu(self, tearoff=0, bg="#0A0E14", fg="#00CFFF",
+                       activebackground="#06303C", activeforeground="#FFFFFF",
+                       font=(FONTE_MONO, 10))
+        links = [
+            ("Google", "https://www.google.com"),
+            ("YouTube", "https://www.youtube.com"),
+            ("GitHub Viviane", "https://github.com/souzafabricio28-blip/Viviane-ia"),
+            ("J.A.R.V.I.S original", "https://github.com/GauravSingh9356/J.A.R.V.I.S"),
+            ("Facebook", "https://www.facebook.com"),
+            ("Gmail", "https://mail.google.com"),
+            ("Maps", "https://www.google.com/maps"),
+        ]
+        for rotulo, url in links:
+            menu.add_command(label=rotulo, command=lambda u=url: webbrowser.open(u))
+        try:
+            menu.tk_popup(self.winfo_pointerx(), self.winfo_pointery())
+        finally:
+            menu.grab_release()
 
-        vistas = ctk.CTkFrame(self.left, fg_color="transparent")
-        vistas.pack(fill="x", padx=16, pady=(6, 0))
-        vistas.grid_columnconfigure((0, 1), weight=1)
-        self.vista_fav_btn = ctk.CTkButton(
-            vistas, text="FAVORITOS", height=28, corner_radius=0,
-            font=_fonte(11, True), command=self._mostrar_favoritos,
-        )
-        self.vista_fav_btn.grid(row=0, column=0, sticky="ew", padx=(0, 4))
-        self.vista_canais_btn = ctk.CTkButton(
-            vistas, text="CANAIS", height=28, corner_radius=0,
-            font=_fonte(11, True), command=self._mostrar_lista_lateral,
-        )
-        self.vista_canais_btn.grid(row=0, column=1, sticky="ew", padx=(4, 0))
-        self._vista = "favoritos"
+    def _pintar_cena_jarvis(self) -> None:
+        """Mostra jarvis1.jpg INTEIRO (contain) — visual idêntico ao GitHub."""
+        cv = getattr(self, "_cena", None)
+        if cv is None:
+            return
+        w = max(cv.winfo_width(), 2)
+        h = max(cv.winfo_height(), 2)
+        caminho = os.path.join(_PROJECT_ROOT, "assets", "jarvis_hud.jpg")
+        if not os.path.isfile(caminho):
+            caminho = os.path.join(_PROJECT_ROOT, "assets", "ref", "jarvis1.jpg")
+        try:
+            from PIL import Image, ImageTk, ImageDraw, ImageFont
+            original = Image.open(caminho).convert("RGB")
+            iw0, ih0 = original.size
+            # Contain: imagem completa sem cortar (igual ao print)
+            escala = min(w / iw0, h / ih0)
+            nw, nh = max(1, int(iw0 * escala)), max(1, int(ih0 * escala))
+            img = original.resize((nw, nh), Image.Resampling.LANCZOS)
+            # Relógio e telemetria vivos por cima da arte
+            draw = ImageDraw.Draw(img)
+            try:
+                fonte_h = ImageFont.truetype("arial.ttf", max(18, int(nh * 0.055)))
+                fonte_d = ImageFont.truetype("arial.ttf", max(11, int(nh * 0.018)))
+                fonte_s = ImageFont.truetype("arial.ttf", max(10, int(nh * 0.016)))
+            except Exception:
+                fonte_h = fonte_d = fonte_s = ImageFont.load_default()
+            agora = datetime.now()
+            # Apaga o horário estático da arte e escreve o atual
+            cx, cy = int(nw * 0.07), int(nh * 0.09)
+            draw.rectangle((cx, cy, int(nw * 0.42), int(nh * 0.22)), fill=(0, 0, 0))
+            data = agora.strftime("%d-%b., %A")
+            hora = agora.strftime("%I:%M %p").lstrip("0")
+            draw.text((cx, cy), data, fill=(180, 220, 230), font=fonte_d)
+            draw.text((cx, cy + int(nh * 0.025)), hora, fill=(245, 248, 250), font=fonte_h)
+            # Reflexo
+            draw.text((cx, cy + int(nh * 0.095)), hora, fill=(40, 55, 60), font=fonte_d)
+            # CPU/RAM vivos (canto inferior esquerdo da arte)
+            try:
+                import psutil
+                cpu = psutil.cpu_percent(interval=None)
+                ram = psutil.virtual_memory().percent
+                disco = psutil.disk_usage("C:\\").percent
+                bat = psutil.sensors_battery()
+                pwr = f"{bat.percent:.0f}%" if bat else "AC"
+                tele = f"CPU {cpu:.0f}%    RAM {ram:.0f}%    HDD {disco:.0f}%    PWR {pwr}"
+            except Exception:
+                tele = "CPU --    RAM --    HDD --    PWR --"
+            bx, by = int(nw * 0.06), int(nh * 0.90)
+            draw.rectangle((bx, by, int(nw * 0.55), by + int(nh * 0.04)), fill=(0, 0, 0))
+            draw.text((bx, by), tele, fill=(0, 207, 255), font=fonte_s)
 
-        # Controles HUD
-        ctrls = ctk.CTkFrame(self.left, fg_color="transparent")
-        ctrls.pack(fill="x", padx=16, pady=(8, 0))
-        ctrls.grid_columnconfigure((0, 1), weight=1)
-        self.voice_btn = ctk.CTkButton(
-            ctrls, text="○  MIC DESLIGADO", height=30, corner_radius=0,
-            fg_color="transparent", hover_color=c["card"],
-            border_width=1, border_color=c["border"],
-            text_color=c["accent"], font=_fonte(11, True, FONTE_MONO),
-            command=self._voz_ou_parar,
-        )
-        self.voice_btn.grid(row=0, column=0, sticky="ew", padx=(0, 4))
-        self.standby_btn = ctk.CTkButton(
-            ctrls, text="○  STANDBY", height=30, corner_radius=0,
-            fg_color="transparent", hover_color=c["card"],
-            border_width=1, border_color=c["muted"],
-            text_color=c["muted"], font=_fonte(11, True, FONTE_MONO),
-            command=self._alternar_standby,
-        )
-        self.standby_btn.grid(row=0, column=1, sticky="ew", padx=(4, 0))
-
-        util = ctk.CTkFrame(self.left, fg_color="transparent")
-        util.pack(fill="x", padx=16, pady=(6, 0))
-        util.grid_columnconfigure((0, 1, 2), weight=1)
-        for col, (txt, cmd) in enumerate((
-            ("CFG", self._open_settings),
-            ("MEM", self._abrir_aprendizados),
-            ("SYNC", self._recarregar),
-        )):
-            ctk.CTkButton(
-                util, text=txt, height=26, corner_radius=0,
-                fg_color="transparent", hover_color=c["card"],
-                border_width=1, border_color=c["border"],
-                text_color=c["accent_3"], font=_fonte(10, True, FONTE_MONO),
-                command=cmd,
-            ).grid(row=0, column=col, sticky="ew", padx=2)
-
-        self.miolo = ctk.CTkFrame(self.left, fg_color="transparent")
-        self.miolo.pack(fill="both", expand=True)
-        self._montar_favoritos()
-        self._montar_lista_lateral()
-        self._atualizar_favoritos()
+            self._cena_photo = ImageTk.PhotoImage(img)
+            x0 = (w - nw) // 2
+            y0 = (h - nh) // 2
+            self._cena_geom = (x0, y0, nw, nh)
+            cv.delete("all")
+            cv.create_rectangle(0, 0, w, h, fill="#000000", outline="")
+            cv.create_image(x0, y0, anchor="nw", image=self._cena_photo, tags="fundo")
+            # Dica discreta
+            cv.create_text(
+                w - 12, h - 10, anchor="se",
+                text="F2 chat   F11 tela cheia   clique no anel",
+                fill="#3A6A78", font=(FONTE_MONO, 9),
+            )
+        except Exception as exc:
+            _log_error(str(exc), "pintar_cena_jarvis")
 
     def _pintar_modo(self) -> None:
         c = self.colors
@@ -891,6 +1080,8 @@ class VivianeApp(ctk.CTk):
 
     def _pintar_vista(self) -> None:
         c = self.colors
+        if not getattr(self, "vista_fav_btn", None) or not getattr(self, "vista_canais_btn", None):
+            return
         ligado = {"fg_color": c["card"], "text_color": c["accent"], "border_width": 1, "border_color": c["accent"]}
         solto = {
             "fg_color": "transparent", "text_color": c["muted"],
@@ -1081,65 +1272,49 @@ class VivianeApp(ctk.CTk):
         self._fechar_coluna()
 
     def _build_main(self) -> None:
+        """Terminal estreito à direita — o visual principal é o jarvis1.jpg."""
         c = self.colors
+        self.main.grid_rowconfigure(1, weight=1)
 
         header = ctk.CTkFrame(self.main, fg_color="transparent")
-        header.grid(row=0, column=0, sticky="ew", padx=20, pady=(12, 4))
-        header.grid_columnconfigure(0, weight=1)
+        header.grid(row=0, column=0, sticky="ew", padx=10, pady=(8, 2))
         ctk.CTkLabel(
-            header, text="COMM LINK  //  SECURE CHANNEL",
-            font=_fonte(18, True), text_color=c["accent"],
-        ).grid(row=0, column=0, sticky="w")
+            header, text="COMM LINK", font=_fonte(13, True, FONTE_MONO), text_color=c["accent"],
+        ).pack(side="left")
         ctk.CTkLabel(
-            header, text="ENCRYPTED  ·  LOCAL HOST  ·  VOICE + TEXT",
-            font=_fonte(9, False, FONTE_MONO), text_color=c["muted"],
-        ).grid(row=1, column=0, sticky="w")
-        self.clock_label = ctk.CTkLabel(
-            header, text="", font=_fonte(16, True, FONTE_MONO), text_color=c["accent"],
-        )
-        self.clock_label.grid(row=0, column=1, rowspan=2, sticky="e")
+            header, text="VOICE", font=_fonte(9, False, FONTE_MONO), text_color=c["muted"],
+        ).pack(side="right")
 
-        chat_wrap = _painel(self.main)
-        chat_wrap.grid(row=1, column=0, sticky="nsew", padx=20, pady=(2, 8))
-        chat_wrap.grid_rowconfigure(0, weight=1)
-        chat_wrap.grid_columnconfigure(0, weight=1)
-        _brackets(chat_wrap)
         self.chat_canvas = ctk.CTkScrollableFrame(
-            chat_wrap, fg_color="transparent", corner_radius=0,
+            self.main, fg_color="#070B10", corner_radius=0,
             scrollbar_button_color=c["border"], scrollbar_button_hover_color=c["accent"],
         )
-        self.chat_canvas.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
+        self.chat_canvas.grid(row=1, column=0, sticky="nsew", padx=8, pady=4)
         self.chat_canvas.grid_columnconfigure(0, weight=1)
 
         chips = ctk.CTkFrame(self.main, fg_color="transparent")
-        chips.grid(row=2, column=0, sticky="ew", padx=20, pady=(0, 6))
+        chips.grid(row=2, column=0, sticky="ew", padx=8, pady=(0, 2))
         for texto, comando in (
-            ("HORÁRIO", "Que horas são?"),
-            ("DIAGNÓSTICO", "Faça um diagnóstico do sistema"),
-            ("CLIMA", "Qual a previsão do tempo em São Paulo?"),
-            ("PROCESSOS", "Quais programas estão abertos?"),
-            ("LEMBRETE", "Lembrete em 30 minutos tomar água"),
-            ("BUSCA", "Pesquise sobre "),
+            ("TIME", "Que horas são?"),
+            ("WIKI", "wikipedia Iron Man"),
+            ("JOKE", "conte uma piada"),
+            ("CPU", "uso do cpu"),
         ):
             ctk.CTkButton(
-                chips, text=texto, height=24, corner_radius=0, fg_color="transparent",
+                chips, text=texto, height=20, corner_radius=0, fg_color="transparent",
                 hover_color=c["card"], border_width=1, border_color=c["border"],
-                text_color=c["accent_3"], font=_fonte(10, True, FONTE_MONO), width=70,
+                text_color=c["accent_3"], font=_fonte(8, True, FONTE_MONO), width=52,
                 command=lambda cmd=comando: self._quick_send(cmd),
-            ).pack(side="left", padx=(0, 5))
+            ).pack(side="left", padx=(0, 3))
 
-        input_bar = _painel(self.main)
-        input_bar.grid(row=3, column=0, sticky="ew", padx=20, pady=(0, 6))
-        input_bar.grid_columnconfigure(1, weight=1)
-        _brackets(input_bar)
-        ctk.CTkLabel(
-            input_bar, text="▸ CMD", font=_fonte(12, True, FONTE_MONO), text_color=c["accent"],
-        ).grid(row=0, column=0, padx=(14, 0))
+        input_bar = ctk.CTkFrame(self.main, fg_color="#070B10", border_width=1, border_color=c["border"])
+        input_bar.grid(row=3, column=0, sticky="ew", padx=8, pady=(0, 4))
+        input_bar.grid_columnconfigure(0, weight=1)
         self.entry_box = ctk.CTkTextbox(
-            input_bar, height=52, corner_radius=0, fg_color=c["panel_alt"], border_width=0,
-            text_color=c["muted"], font=_fonte(14, False, FONTE_MONO), wrap="word",
+            input_bar, height=40, corner_radius=0, fg_color="#070B10", border_width=0,
+            text_color=c["muted"], font=_fonte(12, False, FONTE_MONO), wrap="word",
         )
-        self.entry_box.grid(row=0, column=1, sticky="ew", padx=8, pady=10)
+        self.entry_box.grid(row=0, column=0, sticky="ew", padx=4, pady=4)
         self.entry_box.insert("1.0", self._placeholder)
         self.entry_box.bind("<FocusIn>", self._on_entry_focus_in)
         self.entry_box.bind("<FocusOut>", self._on_entry_focus_out)
@@ -1147,47 +1322,114 @@ class VivianeApp(ctk.CTk):
         self.entry_box.bind("<Shift-Return>", lambda e: None)
 
         botoes = ctk.CTkFrame(input_bar, fg_color="transparent")
-        botoes.grid(row=0, column=2, padx=(0, 12), pady=10)
+        botoes.grid(row=0, column=1, padx=(0, 4), pady=4)
         self.clear_input_btn = ctk.CTkButton(
-            botoes, text="✕", width=36, height=38, corner_radius=0, fg_color="transparent",
-            hover_color=c["card"], text_color=c["muted"], font=_fonte(14, True),
+            botoes, text="✕", width=28, height=30, corner_radius=0, fg_color="transparent",
+            hover_color=c["card"], text_color=c["muted"], font=_fonte(12, True),
             command=self._clear_input,
         )
-        self.clear_input_btn.pack(side="left", padx=2)
+        self.clear_input_btn.pack(side="left")
         self.send_button = ctk.CTkButton(
-            botoes, text="TRANSMIT", width=100, height=38, corner_radius=0,
+            botoes, text="GO", width=44, height=30, corner_radius=0,
             fg_color="#06303C", hover_color="#0A4A5E", border_width=1, border_color=c["accent"],
-            text_color=c["accent"], font=_fonte(12, True, FONTE_MONO), command=self.enviar_comando,
+            text_color=c["accent"], font=_fonte(11, True, FONTE_MONO), command=self.enviar_comando,
         )
-        self.send_button.pack(side="left", padx=2)
+        self.send_button.pack(side="left", padx=(2, 0))
 
-        ctk.CTkLabel(
-            self.main, text="ENTER  transmit   //   SHIFT+ENTER  break   //   ESC  abort",
-            font=_fonte(9, False, FONTE_MONO), text_color=c["muted"],
-        ).grid(row=4, column=0, sticky="w", padx=22, pady=(0, 10))
+        abas = ctk.CTkFrame(self.main, fg_color="transparent")
+        abas.grid(row=4, column=0, sticky="ew", padx=8, pady=(0, 2))
+        self.vista_fav_btn = ctk.CTkButton(
+            abas, text="FAV", height=20, corner_radius=0, width=50,
+            font=_fonte(9, True), command=self._mostrar_favoritos,
+        )
+        self.vista_fav_btn.pack(side="left", padx=(0, 3))
+        self.vista_canais_btn = ctk.CTkButton(
+            abas, text="TV", height=20, corner_radius=0, width=50,
+            font=_fonte(9, True), command=self._mostrar_lista_lateral,
+        )
+        self.vista_canais_btn.pack(side="left")
+        self._pintar_vista()
+
+        self.miolo = ctk.CTkFrame(self.main, fg_color="transparent", height=90)
+        self.miolo.grid(row=5, column=0, sticky="ew", padx=8, pady=(0, 6))
+        self.miolo.grid_propagate(False)
+        self._montar_favoritos()
+        self._montar_lista_lateral()
+        self._atualizar_favoritos()
 
     # ── Animação e relógio ─────────────────────────────────────────────
 
     def _tick_clock(self) -> None:
         try:
-            agora = datetime.now().strftime("%d/%m/%Y  %H:%M:%S")
-            if agora != self.clock_label.cget("text"):
-                self.clock_label.configure(text=agora)
-            self.after(250, self._tick_clock)
+            # Relógio/CPU vivem na arte — redesenha 1x por segundo
+            minuto = datetime.now().strftime("%Y%m%d%H%M%S")
+            if getattr(self, "_ultimo_tick_cena", None) != minuto:
+                self._ultimo_tick_cena = minuto
+                self._pintar_cena_jarvis()
+            self.after(1000, self._tick_clock)
         except Exception:
             pass
 
     def _animar_hud(self) -> None:
         try:
             self.nucleo.avancar()
-            if getattr(self, "hud_core", None) is not None:
-                self.hud_core.desenhar()
             self._quadros = getattr(self, "_quadros", 0) + 1
             if self._quadros % 8 == 0:
                 self._atualizar_botao_voz()
-            self.after(50, self._animar_hud)
+            self.after(120, self._animar_hud)
         except Exception:
             pass
+
+    def _atualizar_telemetria(self) -> None:
+        # Telemetria já é desenhada em _pintar_cena_jarvis
+        return
+
+    def _desenhar_anel_cena(self) -> None:
+        """Anéis ciano estilo 'jarvis display system' sobre o Iron Man."""
+        cv = getattr(self, "_cena", None)
+        if cv is None or getattr(self, "_cena_photo", None) is None:
+            return
+        cv.delete("anel")
+        w = max(cv.winfo_width(), 2)
+        h = max(cv.winfo_height(), 2)
+        # Posição do anel: peito/direita, como no jarvis1.jpg
+        cx, cy = int(w * 0.62), int(h * 0.42)
+        n = self.nucleo
+        p, t = n.pulso, n.t
+        cor = COLORS["accent"]
+
+        def tom(f: float) -> str:
+            r, g, b = 0, 207, 255
+            return f"#{int(r*f):02x}{int(g*f):02x}{int(b*f):02x}"
+
+        for i, raio in enumerate((118, 96, 74, 52)):
+            cv.create_oval(
+                cx - raio, cy - raio, cx + raio, cy + raio,
+                outline=tom(0.35 + 0.2 * p - i * 0.05), width=2, tags="anel",
+            )
+        for k in range(3):
+            cv.create_arc(
+                cx - 108, cy - 108, cx + 108, cy + 108,
+                start=-math.degrees(t) * 1.1 + k * 120, extent=55,
+                style=tk.ARC, outline=tom(0.7 + 0.3 * p), width=3, tags="anel",
+            )
+        # Raios com "values" como no skin do GitHub
+        for i in range(12):
+            a = math.radians(i * 30 + math.degrees(t) * 0.4)
+            x1 = cx + math.cos(a) * 55
+            y1 = cy + math.sin(a) * 55
+            x2 = cx + math.cos(a) * 130
+            y2 = cy + math.sin(a) * 130
+            cv.create_line(x1, y1, x2, y2, fill=tom(0.45), width=1, tags="anel")
+            cv.create_text(
+                cx + math.cos(a) * 145, cy + math.sin(a) * 145,
+                text=f"v{i+17:02d}", fill=tom(0.55), font=(FONTE_MONO, 7), tags="anel",
+            )
+        cv.create_oval(cx - 10, cy - 10, cx + 10, cy + 10, fill=cor, outline="", tags="anel")
+        cv.create_text(
+            cx, cy + 150, text="jarvis display system",
+            fill=tom(0.85), font=(FONTE_MONO, 9, "bold"), tags="anel",
+        )
 
     # ── Voz e estado ───────────────────────────────────────────────────
 
