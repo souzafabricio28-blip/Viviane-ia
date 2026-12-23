@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Viviane · JARVIS HUD</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;800&family=Roboto:wght@300;400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="hud-container">
+    <div class="grid-background"></div>
+    <div class="scanlines"></div>
+
+    <!-- TOP LEFT: Earth -->
+    <div class="hud-panel top-left">
+      <div class="earth-status">
+        <img src="assets/earthhologram.gif" alt="Earth hologram" class="earth-gif" />
+        <div class="status-display">
+          <div class="status-row"><span class="label">EARTH</span><span class="value">N33</span></div>
+          <div class="status-row"><span class="label">MOD</span><span class="value green">ACTIVATED</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TOP RIGHT: Radar / Tracking -->
+    <div class="hud-panel top-right">
+      <div class="tracking-system">
+        <img src="assets/radar.gif" alt="Radar" class="radar-gif" />
+        <div class="tracking-label">
+          <strong>TRACKING SYSTEM</strong>
+          <span class="green">STATUS ONLINE</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- LEFT SIDE: Loading systems -->
+    <div class="hud-panel left-side">
+      <div class="loading-systems">
+        <div class="loading-item">
+          <span>GGUL-054 LOADING...</span>
+          <div class="loading-bar"><div class="loading-progress" style="width:75%"></div></div>
+        </div>
+        <div class="loading-item">
+          <span>YUGOT/209 LOADING...</span>
+          <div class="loading-bar"><div class="loading-progress" style="width:60%"></div></div>
+        </div>
+        <div class="loading-item">
+          <span>FALKA7943 LOADING...</span>
+          <div class="loading-bar"><div class="loading-progress" style="width:88%"></div></div>
+        </div>
+      </div>
+      <div class="mini-chart" id="miniChart" aria-hidden="true">
+        <i style="--h:40%"></i><i style="--h:47%"></i><i style="--h:88%"></i><i style="--h:52%"></i>
+      </div>
+    </div>
+
+    <!-- RIGHT SIDE: System log + gauges -->
+    <div class="hud-panel right-side">
+      <div class="system-log" id="systemLog">
+        <div>[READY] AWAITING USER INPUT</div>
+        <div>[STATUS] ALL SYSTEMS OPERATIONAL</div>
+        <div>[SECURITY] ENCRYPTION ENABLED</div>
+        <div>[VOICE] RECOGNITION ACTIVE</div>
+        <div>[ANALYSIS] REAL-TIME ONLINE</div>
+      </div>
+      <div class="gauges">
+        <div class="gauge"><svg viewBox="0 0 36 36"><path class="bg" d="M18 2 a 16 16 0 1 1 0 32 a 16 16 0 1 1 0 -32"/><path class="fg" stroke-dasharray="23,100" d="M18 2 a 16 16 0 1 1 0 32 a 16 16 0 1 1 0 -32"/><text x="18" y="21">23</text></svg></div>
+        <div class="gauge"><svg viewBox="0 0 36 36"><path class="bg" d="M18 2 a 16 16 0 1 1 0 32 a 16 16 0 1 1 0 -32"/><path class="fg" stroke-dasharray="98,100" d="M18 2 a 16 16 0 1 1 0 32 a 16 16 0 1 1 0 -32"/><text x="18" y="21">98</text></svg></div>
+      </div>
+    </div>
+
+    <!-- CENTER: Hologram + mic -->
+    <div class="hud-center">
+      <img src="assets/hologram.gif" alt="JARVIS hologram" class="hologram-gif" id="hologram" />
+      <h1 class="jarvis-title">VIVIANE</h1>
+      <div class="jarvis-sub">JARVIS HUD · TV · PC · AGENDA</div>
+      <button type="button" class="mic-button" id="micBtn" aria-label="Ativar microfone">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true">
+          <path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/>
+        </svg>
+      </button>
+      <div class="sistema-ativo" id="sistemaAtivo">SISTEMA ATIVO</div>
+      <div class="boot-message" id="bootMessage">
+        VIVIANE ONLINE. TV BOX, PC E AGENDA PRONTOS. SISTEMA INICIADO
+      </div>
+      <div class="hint-keys">ESPAÇO = voz · / = digitar · TV BOX integrada</div>
+    </div>
+  </div>
+
+  <!--
+    ElevenLabs ConvAI Widget — como no vídeo:
+    1) Agents Platform → seu agente Jarvis
+    2) Widget → copiar embed
+    3) Trocar SEU_AGENT_ID_AQUI
+    CSS esconde o popup; Espaço / mic continuam funcionando via script.js
+  -->
+  <elevenlabs-convai agent-id="SEU_AGENT_ID_AQUI"></elevenlabs-convai>
+  <script src="https://elevenlabs.io/convai-widget/index.js" async type="text/javascript"></script>
+  <script src="script.js"></script>
+</body>
+</html>

@@ -1,0 +1,221 @@
+{
+  "name": "Email Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "exec-email",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [0, 300]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.query || $json.text || $json.chatInput }}",
+        "options": {
+          "systemMessage": "You are an email management assistant.\nAll emails must be formatted professionally in HTML and signed as the account owner.\n\n## Tools\n- sendEmail: send emails\n- createDraft: create a draft when requested\n- getEmails: retrieve emails when requested\n- getLabels: list labels\n- labelEmail: apply a label (first getEmails for message id, then getLabels for label id)\n- markUnread: mark unread (first getEmails for message id)\n\nAlways resolve the correct message ID before labeling or marking.\nReturn a short status of what you did."
+        }
+      },
+      "id": "agent-email",
+      "name": "Email Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [280, 300],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-4o-mini",
+        "options": {}
+      },
+      "id": "llm-email",
+      "name": "OpenRouter Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [280, 520],
+      "credentials": {
+        "openRouterApi": {
+          "id": "REPLACE_OPENROUTER_CRED",
+          "name": "OpenRouter account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $fromAI('to', 'Recipient email', 'string') }}",
+        "subject": "={{ $fromAI('subject', 'Email subject', 'string') }}",
+        "emailType": "html",
+        "message": "={{ $fromAI('message', 'HTML body', 'string') }}",
+        "options": {}
+      },
+      "id": "gmail-send",
+      "name": "sendEmail",
+      "type": "n8n-nodes-base.gmailTool",
+      "typeVersion": 2.1,
+      "position": [80, 700],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_GMAIL_CRED",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "subject": "={{ $fromAI('subject', 'Draft subject', 'string') }}",
+        "emailType": "html",
+        "message": "={{ $fromAI('message', 'HTML body', 'string') }}",
+        "options": {
+          "sendTo": "={{ $fromAI('to', 'Draft recipient email', 'string') }}"
+        }
+      },
+      "id": "gmail-draft",
+      "name": "createDraft",
+      "type": "n8n-nodes-base.gmailTool",
+      "typeVersion": 2.1,
+      "position": [260, 700],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_GMAIL_CRED",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "returnAll": false,
+        "limit": 20,
+        "simple": true,
+        "filters": {
+          "q": "={{ $fromAI('q', 'Gmail search query', 'string') }}"
+        }
+      },
+      "id": "gmail-get",
+      "name": "getEmails",
+      "type": "n8n-nodes-base.gmailTool",
+      "typeVersion": 2.1,
+      "position": [440, 700],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_GMAIL_CRED",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "label",
+        "operation": "getAll",
+        "returnAll": true
+      },
+      "id": "gmail-labels",
+      "name": "getLabels",
+      "type": "n8n-nodes-base.gmailTool",
+      "typeVersion": 2.1,
+      "position": [620, 700],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_GMAIL_CRED",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "addLabels",
+        "messageId": "={{ $fromAI('messageId', 'Gmail message id', 'string') }}",
+        "labelIds": "={{ [$fromAI('labelId', 'Gmail label id', 'string')] }}"
+      },
+      "id": "gmail-label",
+      "name": "labelEmail",
+      "type": "n8n-nodes-base.gmailTool",
+      "typeVersion": 2.1,
+      "position": [800, 700],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_GMAIL_CRED",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "r1",
+              "name": "response",
+              "value": "={{ $json.output || $json.text || 'Email task completed.' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ok-email",
+      "name": "Success Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [560, 220]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e1",
+              "name": "response",
+              "value": "Unable to perform task, please try again.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "err-email",
+      "name": "Error Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [560, 400]
+    }
+  ],
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [[{ "node": "Email Agent", "type": "main", "index": 0 }]]
+    },
+    "Email Agent": {
+      "main": [
+        [{ "node": "Success Response", "type": "main", "index": 0 }],
+        [{ "node": "Error Response", "type": "main", "index": 0 }]
+      ]
+    },
+    "OpenRouter Chat Model": {
+      "ai_languageModel": [[{ "node": "Email Agent", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "sendEmail": {
+      "ai_tool": [[{ "node": "Email Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "createDraft": {
+      "ai_tool": [[{ "node": "Email Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "getEmails": {
+      "ai_tool": [[{ "node": "Email Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "getLabels": {
+      "ai_tool": [[{ "node": "Email Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "labelEmail": {
+      "ai_tool": [[{ "node": "Email Agent", "type": "ai_tool", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "pinData": {}
+}

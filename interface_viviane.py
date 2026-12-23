@@ -839,36 +839,24 @@ class VivianeApp(ctk.CTk):
     def _hotspots_jarvis(self) -> list[dict]:
         """Zonas clicáveis lidas do jarvis1.jpg (coordenadas 0–1)."""
         return [
-            # Applications
-            {"id": "applications", "box": (0.02, 0.13, 0.13, 0.19), "acao": "applications"},
-            # Ícones ao lado de Applications (explorer / música / mail)
-            {"id": "app_folder", "box": (0.13, 0.13, 0.17, 0.19), "acao": "abrir_explorer"},
-            {"id": "app_music", "box": (0.17, 0.13, 0.21, 0.19), "acao": "media_play"},
-            {"id": "app_mail", "box": (0.21, 0.13, 0.25, 0.19), "acao": "abrir_url", "url": "https://mail.google.com"},
-            # Player iTunes / mídia
-            {"id": "media_prev", "box": (0.03, 0.20, 0.07, 0.28), "acao": "media_prev"},
-            {"id": "media_play", "box": (0.07, 0.20, 0.12, 0.28), "acao": "media_play"},
-            {"id": "media_next", "box": (0.12, 0.20, 0.16, 0.28), "acao": "media_next"},
-            {"id": "media_bar", "box": (0.03, 0.26, 0.24, 0.30), "acao": "abrir_spotify"},
-            # Bookmarks + redes
-            {"id": "bookmarks", "box": (0.12, 0.30, 0.24, 0.36), "acao": "bookmarks"},
-            {"id": "google", "box": (0.02, 0.30, 0.055, 0.36), "acao": "abrir_url", "url": "https://www.google.com"},
-            {"id": "facebook", "box": (0.055, 0.30, 0.09, 0.36), "acao": "abrir_url", "url": "https://www.facebook.com"},
-            {"id": "youtube", "box": (0.09, 0.30, 0.125, 0.36), "acao": "abrir_url", "url": "https://www.youtube.com"},
-            # Barra de apps no topo (centro)
-            {"id": "top_apps", "box": (0.32, 0.01, 0.68, 0.10), "acao": "applications"},
-            # Clima / data canto superior direito
-            {"id": "weather", "box": (0.78, 0.01, 0.98, 0.12), "acao": "clima"},
-            # Anel HUD (jarvis display)
-            {"id": "anel", "box": (0.52, 0.25, 0.78, 0.58), "acao": "chat"},
-            # open config
-            {"id": "config", "box": (0.70, 0.52, 0.92, 0.62), "acao": "config"},
-            # Telemetria CPU/RAM
+            {"id": "applications", "box": (0.02, 0.05, 0.14, 0.10), "acao": "applications"},
+            {"id": "app_folder", "box": (0.14, 0.05, 0.18, 0.10), "acao": "abrir_explorer"},
+            {"id": "app_music", "box": (0.18, 0.05, 0.21, 0.10), "acao": "media_play"},
+            {"id": "app_mail", "box": (0.21, 0.05, 0.25, 0.10), "acao": "abrir_url", "url": "https://mail.google.com"},
+            {"id": "media_play", "box": (0.02, 0.10, 0.22, 0.17), "acao": "media_play"},
+            {"id": "bookmarks", "box": (0.12, 0.18, 0.22, 0.23), "acao": "bookmarks"},
+            {"id": "google", "box": (0.02, 0.18, 0.055, 0.23), "acao": "abrir_url", "url": "https://www.google.com"},
+            {"id": "facebook", "box": (0.055, 0.18, 0.09, 0.23), "acao": "abrir_url", "url": "https://www.facebook.com"},
+            {"id": "youtube", "box": (0.09, 0.18, 0.12, 0.23), "acao": "abrir_url", "url": "https://www.youtube.com"},
+            {"id": "top_apps", "box": (0.35, 0.01, 0.68, 0.07), "acao": "applications"},
+            {"id": "weather", "box": (0.82, 0.01, 0.98, 0.10), "acao": "clima"},
+            {"id": "anel", "box": (0.40, 0.64, 0.58, 0.86), "acao": "chat"},
+            {"id": "config", "box": (0.82, 0.68, 0.96, 0.78), "acao": "config"},
             {"id": "telemetria", "box": (0.04, 0.88, 0.45, 0.96), "acao": "diagnostico"},
-            # Start circular
             {"id": "start", "box": (0.01, 0.90, 0.10, 0.99), "acao": "start_menu"},
-            # Relógio → fala as horas
-            {"id": "relogio", "box": (0.05, 0.07, 0.40, 0.22), "acao": "horas"},
+            {"id": "relogio", "box": (0.04, 0.24, 0.30, 0.40), "acao": "horas"},
+            {"id": "olhos", "box": (0.44, 0.22, 0.56, 0.29), "acao": "repulsor"},
+            {"id": "repulsor", "box": (0.06, 0.62, 0.20, 0.84), "acao": "repulsor"},
         ]
 
     def _clique_cena(self, event) -> None:
@@ -928,6 +916,13 @@ class VivianeApp(ctk.CTk):
                 pyautogui.press("win")
             except Exception:
                 os.system("start ")
+        elif acao == "repulsor":
+            self.nucleo.brilhar()
+            self._set_status("REPULSOR  //  CHARGED", self.colors["danger"])
+            if not self._chat_aberto:
+                self._alternar_chat()
+            self._add_message("Viviane", "Repulsor carregado. Às suas ordens.", is_assistant=True)
+            self._falar_texto("Repulsor carregado.")
 
     def _media_tecla(self, nome: str) -> None:
         try:
@@ -1001,72 +996,239 @@ class VivianeApp(ctk.CTk):
         finally:
             menu.grab_release()
 
+    def _layout_hud(self) -> dict:
+        """Posições fixas na blueprint holográfica (peito + fendas da máscara)."""
+        # Sem cache — evita overlay preso em coords antigas
+        return {
+            # Fendas das órbitas (medidas no recorte alinhado à blueprint)
+            "eyes": {
+                "L": {"cx": 0.476, "cy": 0.276, "rw": 0.014, "rh": 0.005},
+                "R": {"cx": 0.526, "cy": 0.276, "rw": 0.014, "rh": 0.005},
+            },
+            # Centro do círculo do peito (ciano estava na borda dir./cima → esquerda+baixo)
+            "reactor": {"cx": 0.470, "cy": 0.805, "r": 0.072},
+            "hand": {"cx": 0.12, "cy": 0.78, "r": 0.032},
+        }
+
     def _pintar_cena_jarvis(self) -> None:
-        """Mostra jarvis1.jpg INTEIRO (contain) — visual idêntico ao GitHub."""
+        """Fundo = Homem de Ferro limpo; HUD inteiro desenhado vivo no canvas."""
         cv = getattr(self, "_cena", None)
         if cv is None:
             return
+        self._pintando_cena = True
         w = max(cv.winfo_width(), 2)
         h = max(cv.winfo_height(), 2)
-        caminho = os.path.join(_PROJECT_ROOT, "assets", "jarvis_hud.jpg")
+        caminho = os.path.join(_PROJECT_ROOT, "assets", "jarvis_body.jpg")
         if not os.path.isfile(caminho):
-            caminho = os.path.join(_PROJECT_ROOT, "assets", "ref", "jarvis1.jpg")
+            caminho = os.path.join(_PROJECT_ROOT, "assets", "jarvis_hud.jpg")
         try:
-            from PIL import Image, ImageTk, ImageDraw, ImageFont
-            original = Image.open(caminho).convert("RGB")
-            iw0, ih0 = original.size
-            # Contain: imagem completa sem cortar (igual ao print)
-            escala = min(w / iw0, h / ih0)
-            nw, nh = max(1, int(iw0 * escala)), max(1, int(ih0 * escala))
-            img = original.resize((nw, nh), Image.Resampling.LANCZOS)
-            # Relógio e telemetria vivos por cima da arte
-            draw = ImageDraw.Draw(img)
-            try:
-                fonte_h = ImageFont.truetype("arial.ttf", max(18, int(nh * 0.055)))
-                fonte_d = ImageFont.truetype("arial.ttf", max(11, int(nh * 0.018)))
-                fonte_s = ImageFont.truetype("arial.ttf", max(10, int(nh * 0.016)))
-            except Exception:
-                fonte_h = fonte_d = fonte_s = ImageFont.load_default()
-            agora = datetime.now()
-            # Apaga o horário estático da arte e escreve o atual
-            cx, cy = int(nw * 0.07), int(nh * 0.09)
-            draw.rectangle((cx, cy, int(nw * 0.42), int(nh * 0.22)), fill=(0, 0, 0))
-            data = agora.strftime("%d-%b., %A")
-            hora = agora.strftime("%I:%M %p").lstrip("0")
-            draw.text((cx, cy), data, fill=(180, 220, 230), font=fonte_d)
-            draw.text((cx, cy + int(nh * 0.025)), hora, fill=(245, 248, 250), font=fonte_h)
-            # Reflexo
-            draw.text((cx, cy + int(nh * 0.095)), hora, fill=(40, 55, 60), font=fonte_d)
-            # CPU/RAM vivos (canto inferior esquerdo da arte)
-            try:
-                import psutil
-                cpu = psutil.cpu_percent(interval=None)
-                ram = psutil.virtual_memory().percent
-                disco = psutil.disk_usage("C:\\").percent
-                bat = psutil.sensors_battery()
-                pwr = f"{bat.percent:.0f}%" if bat else "AC"
-                tele = f"CPU {cpu:.0f}%    RAM {ram:.0f}%    HDD {disco:.0f}%    PWR {pwr}"
-            except Exception:
-                tele = "CPU --    RAM --    HDD --    PWR --"
-            bx, by = int(nw * 0.06), int(nh * 0.90)
-            draw.rectangle((bx, by, int(nw * 0.55), by + int(nh * 0.04)), fill=(0, 0, 0))
-            draw.text((bx, by), tele, fill=(0, 207, 255), font=fonte_s)
+            from PIL import Image, ImageTk
 
-            self._cena_photo = ImageTk.PhotoImage(img)
-            x0 = (w - nw) // 2
-            y0 = (h - nh) // 2
-            self._cena_geom = (x0, y0, nw, nh)
-            cv.delete("all")
-            cv.create_rectangle(0, 0, w, h, fill="#000000", outline="")
-            cv.create_image(x0, y0, anchor="nw", image=self._cena_photo, tags="fundo")
-            # Dica discreta
-            cv.create_text(
-                w - 12, h - 10, anchor="se",
-                text="F2 chat   F11 tela cheia   clique no anel",
-                fill="#3A6A78", font=(FONTE_MONO, 9),
-            )
+            mtime = os.path.getmtime(caminho) if os.path.isfile(caminho) else 0
+            chave = (w, h, caminho, mtime)
+            if getattr(self, "_cena_chave", None) != chave or self._cena_photo is None:
+                original = Image.open(caminho).convert("RGB")
+                iw0, ih0 = original.size
+                escala = min(w / iw0, h / ih0)
+                nw, nh = max(1, int(iw0 * escala)), max(1, int(ih0 * escala))
+                img = original.resize((nw, nh), Image.Resampling.LANCZOS)
+                self._cena_photo = ImageTk.PhotoImage(img)
+                self._cena_chave = chave
+                self._hud_layout_cache = None
+                self._eyes_mask_rgba = None
+                x0 = (w - nw) // 2
+                y0 = (h - nh) // 2
+                self._cena_geom = (x0, y0, nw, nh)
+                cv.delete("all")
+                cv.create_rectangle(0, 0, w, h, fill="#000000", outline="", tags="fundo")
+                cv.create_image(x0, y0, anchor="nw", image=self._cena_photo, tags="fundo")
+                cv.create_text(
+                    w - 12, h - 10, anchor="se",
+                    text="F2 chat   F11 tela cheia",
+                    fill="#3A6A78", font=(FONTE_MONO, 9), tags="fundo",
+                )
+            self._desenhar_hud_vivo()
+            self._animar_reator()
+            self._animar_mao()
+            self._animar_olhos()
         except Exception as exc:
             _log_error(str(exc), "pintar_cena_jarvis")
+        finally:
+            self._pintando_cena = False
+
+    def _telemetria(self) -> dict:
+        try:
+            import psutil
+            bat = psutil.sensors_battery()
+            return {
+                "cpu": psutil.cpu_percent(interval=None),
+                "ram": psutil.virtual_memory().percent,
+                "hdd": psutil.disk_usage("C:\\").percent,
+                "pwr": float(bat.percent) if bat else 100.0,
+                "pwr_txt": f"{bat.percent:.0f}%" if bat else "AC",
+            }
+        except Exception:
+            return {"cpu": 0, "ram": 0, "hdd": 0, "pwr": 0, "pwr_txt": "--"}
+
+    def _desenhar_hud_vivo(self) -> None:
+        """Todos os widgets do wallpaper, funcionais (relógio, apps, stats…)."""
+        cv = getattr(self, "_cena", None)
+        if cv is None:
+            return
+        x0, y0, iw, ih = getattr(self, "_cena_geom", (0, 0, 0, 0))
+        if iw < 10:
+            return
+        cv.delete("hud")
+        C = "#00CFFF"
+        C2 = "#7AEBFF"
+        W = "#F2F6FA"
+        M = "#5A8FA0"
+
+        def X(r: float) -> float:
+            return x0 + iw * r
+
+        def Y(r: float) -> float:
+            return y0 + ih * r
+
+        def fs(frac: float, lo: int = 8, hi: int = 48) -> int:
+            return max(lo, min(hi, int(ih * frac)))
+
+        agora = datetime.now()
+
+        # ── Dock topo (centro) — longe do relógio ──
+        for i in range(8):
+            dx = X(0.38 + i * 0.035)
+            dy = Y(0.035)
+            s = ih * 0.016
+            if i % 3 == 0:
+                cv.create_rectangle(dx - s, dy - s, dx + s, dy + s, outline=W, width=1, tags="hud")
+            elif i % 3 == 1:
+                cv.create_oval(dx - s, dy - s, dx + s, dy + s, outline=W, width=1, tags="hud")
+            else:
+                cv.create_polygon(dx, dy - s, dx + s, dy + s, dx - s, dy + s, outline=W, fill="", width=1, tags="hud")
+
+        # ── Applications + ícones (topo esquerdo, compacto) ──
+        ax, ay = X(0.025), Y(0.055)
+        cv.create_rectangle(ax, ay, ax + iw * 0.11, ay + ih * 0.038,
+                            outline=C, width=1, tags="hud")
+        cv.create_text(ax + iw * 0.055, ay + ih * 0.019, text="Applications",
+                       fill=C, font=(FONTE_MONO, fs(0.016)), tags="hud")
+        for i in range(3):
+            ix = ax + iw * 0.125 + i * iw * 0.032
+            iy = ay + ih * 0.005
+            s = ih * 0.024
+            cv.create_rectangle(ix, iy, ix + s, iy + s, outline=W, width=1, tags="hud")
+            if i == 0:
+                cv.create_rectangle(ix + 2, iy + s * 0.35, ix + s - 2, iy + s - 2, outline=W, width=1, tags="hud")
+            elif i == 1:
+                cv.create_oval(ix + 3, iy + 3, ix + s - 3, iy + s - 3, outline=W, width=1, tags="hud")
+            else:
+                cv.create_line(ix + 3, iy + 4, ix + s - 3, iy + 4, fill=W, tags="hud")
+                cv.create_line(ix + 3, iy + s * 0.55, ix + s - 3, iy + s * 0.55, fill=W, tags="hud")
+
+        # ── Media player ──
+        mx, my = X(0.03), Y(0.11)
+        rplay = ih * 0.018
+        cv.create_oval(mx, my, mx + rplay * 2, my + rplay * 2, outline=W, width=1, tags="hud")
+        cv.create_polygon(
+            mx + rplay * 0.7, my + rplay * 0.45,
+            mx + rplay * 0.7, my + rplay * 1.55,
+            mx + rplay * 1.55, my + rplay,
+            fill=W, outline="", tags="hud",
+        )
+        cv.create_text(mx + iw * 0.05, my + ih * 0.002, anchor="nw",
+                       text="Now Playing", fill=M, font=(FONTE_MONO, fs(0.013)), tags="hud")
+        cv.create_text(mx + iw * 0.05, my + ih * 0.022, anchor="nw",
+                       text="Spotify  ·  Viviane", fill=W, font=(FONTE_MONO, fs(0.014)), tags="hud")
+        cv.create_rectangle(mx, my + ih * 0.048, mx + iw * 0.18, my + ih * 0.054,
+                            outline=M, width=1, tags="hud")
+        cv.create_rectangle(mx, my + ih * 0.048, mx + iw * 0.07, my + ih * 0.054,
+                            fill=C, outline="", tags="hud")
+
+        # ── Bookmarks / redes ──
+        bx, by = X(0.03), Y(0.185)
+        for i, (lab, col) in enumerate((("G", "#EA4335"), ("f", "#1877F2"), ("Y", "#FF0000"))):
+            ox = bx + i * iw * 0.032
+            cv.create_oval(ox, by, ox + ih * 0.032, by + ih * 0.032, fill=col, outline="", tags="hud")
+            cv.create_text(ox + ih * 0.016, by + ih * 0.016, text=lab, fill=W,
+                           font=(FONTE_MONO, fs(0.013)), tags="hud")
+        cv.create_rectangle(bx + iw * 0.11, by, bx + iw * 0.20, by + ih * 0.032,
+                            outline=C, width=1, tags="hud")
+        cv.create_text(bx + iw * 0.155, by + ih * 0.016, text="Bookmarks",
+                       fill=C, font=(FONTE_MONO, fs(0.014)), tags="hud")
+
+        # ── Relógio ÚNICO — bem abaixo de apps/media/bookmarks ──
+        data = agora.strftime("%d-%b., %A")
+        hora = agora.strftime("%I:%M").lstrip("0")
+        ampm = agora.strftime("%p")
+        cx, cy = X(0.05), Y(0.30)
+        cv.create_text(cx, cy, anchor="nw", text=data, fill="#C8D8E0",
+                       font=(FONTE_TITULO, fs(0.018)), tags="hud")
+        cv.create_text(cx, cy + ih * 0.026, anchor="nw", text=hora, fill=W,
+                       font=(FONTE_TITULO, fs(0.068, 20, 56)), tags="hud")
+        cv.create_text(cx + iw * 0.17, cy + ih * 0.032, anchor="nw", text=ampm, fill=W,
+                       font=(FONTE_TITULO, fs(0.022)), tags="hud")
+        cv.create_text(cx, cy + ih * 0.100, anchor="nw", text=hora, fill="#1A2228",
+                       font=(FONTE_TITULO, fs(0.042, 12, 36)), tags="hud")
+
+        # ── Clima / data canto direito ──
+        temp = getattr(self, "_clima_cache", None) or "--"
+        cv.create_oval(X(0.88) - 8, Y(0.035) - 6, X(0.88) + 4, Y(0.035) + 6, outline=W, width=1, tags="hud")
+        cv.create_text(X(0.92), Y(0.04), text=str(temp), fill=W,
+                       font=(FONTE_MONO, fs(0.02)), tags="hud")
+        cv.create_text(X(0.92), Y(0.075), text=agora.strftime("%b %d"), fill=M,
+                       font=(FONTE_MONO, fs(0.018)), tags="hud")
+
+        # ── Painel direito (values vivos) ──
+        tele = self._telemetria()
+        vals = [
+            ("CPU", tele["cpu"]),
+            ("RAM", tele["ram"]),
+            ("HDD", tele["hdd"]),
+            ("PWR", tele["pwr"] if isinstance(tele["pwr"], (int, float)) else 100),
+            ("MIC", 100 if self._mic_ligado() else 0),
+        ]
+        rx = X(0.915)
+        for i, (nome, v) in enumerate(vals):
+            yy = Y(0.22 + i * 0.09)
+            cv.create_oval(rx - 6, yy - 6, rx + 6, yy + 6, outline=C, width=1, tags="hud")
+            cv.create_oval(rx - 3, yy - 3, rx + 3, yy + 3, fill=C, outline="", tags="hud")
+            if i < len(vals) - 1:
+                cv.create_line(rx, yy + 6, rx, yy + ih * 0.09 - 6, fill="#1A5A70", tags="hud")
+            cv.create_text(rx - iw * 0.015, yy, anchor="e",
+                           text=f"{nome} {v:.0f}%", fill=C2,
+                           font=(FONTE_MONO, fs(0.015)), tags="hud")
+            # barra horizontal
+            bw = iw * 0.05 * min(1.0, v / 100.0)
+            cv.create_rectangle(rx + 12, yy - 2, rx + 12 + iw * 0.05, yy + 2,
+                                outline="#1A5A70", width=1, tags="hud")
+            cv.create_rectangle(rx + 12, yy - 2, rx + 12 + bw, yy + 2,
+                                fill=C, outline="", tags="hud")
+
+        cv.create_text(X(0.90), Y(0.70), text="jarvis display system",
+                       fill=C, font=(FONTE_MONO, fs(0.014)), tags="hud")
+        cv.create_text(X(0.90), Y(0.735), text="open config",
+                       fill=C2, font=(FONTE_MONO, fs(0.016)), tags="hud")
+
+        # ── Telemetria inferior ──
+        tele_txt = (
+            f"CPU {tele['cpu']:.0f}%    RAM {tele['ram']:.0f}%    "
+            f"HDD {tele['hdd']:.0f}%    PWR {tele['pwr_txt']}"
+        )
+        cv.create_text(X(0.08), Y(0.92), anchor="nw", text=tele_txt,
+                       fill=C, font=(FONTE_MONO, fs(0.018)), tags="hud")
+        # Start
+        sx, sy = X(0.045), Y(0.955)
+        cv.create_oval(sx - ih * 0.028, sy - ih * 0.028, sx + ih * 0.028, sy + ih * 0.028,
+                       outline=C, width=2, tags="hud")
+        s2 = ih * 0.012
+        cv.create_rectangle(sx - s2, sy - s2, sx + s2, sy + s2, outline=W, width=1, tags="hud")
+
+    def _mic_ligado(self) -> bool:
+        try:
+            return bool(getattr(self, "_listening", False) or getattr(self, "assistente", None))
+        except Exception:
+            return True
 
     def _pintar_modo(self) -> None:
         c = self.colors
@@ -1361,11 +1523,9 @@ class VivianeApp(ctk.CTk):
 
     def _tick_clock(self) -> None:
         try:
-            # Relógio/CPU vivem na arte — redesenha 1x por segundo
-            minuto = datetime.now().strftime("%Y%m%d%H%M%S")
-            if getattr(self, "_ultimo_tick_cena", None) != minuto:
-                self._ultimo_tick_cena = minuto
-                self._pintar_cena_jarvis()
+            # Só redesenha widgets vivos (relógio/CPU) — fundo fica cacheado
+            if getattr(self, "_cena_photo", None) is not None:
+                self._desenhar_hud_vivo()
             self.after(1000, self._tick_clock)
         except Exception:
             pass
@@ -1374,62 +1534,287 @@ class VivianeApp(ctk.CTk):
         try:
             self.nucleo.avancar()
             self._quadros = getattr(self, "_quadros", 0) + 1
-            if self._quadros % 8 == 0:
+            if not getattr(self, "_pintando_cena", False):
+                self._animar_reator()
+                self._animar_mao()
+                self._animar_olhos()
+            if self._quadros % 10 == 0:
                 self._atualizar_botao_voz()
-            self.after(120, self._animar_hud)
+            self.after(50, self._animar_hud)
         except Exception:
             pass
 
     def _atualizar_telemetria(self) -> None:
-        # Telemetria já é desenhada em _pintar_cena_jarvis
         return
 
-    def _desenhar_anel_cena(self) -> None:
-        """Anéis ciano estilo 'jarvis display system' sobre o Iron Man."""
-        cv = getattr(self, "_cena", None)
-        if cv is None or getattr(self, "_cena_photo", None) is None:
-            return
-        cv.delete("anel")
-        w = max(cv.winfo_width(), 2)
-        h = max(cv.winfo_height(), 2)
-        # Posição do anel: peito/direita, como no jarvis1.jpg
-        cx, cy = int(w * 0.62), int(h * 0.42)
-        n = self.nucleo
-        p, t = n.pulso, n.t
-        cor = COLORS["accent"]
+    def _animar_olhos(self) -> None:
+        """Olhos: fendas horizontais finas no canvas, branco ↔ vermelho."""
+        try:
+            cv = getattr(self, "_cena", None)
+            if cv is None or getattr(self, "_cena_photo", None) is None:
+                return
+            x0, y0, iw, ih = getattr(self, "_cena_geom", (0, 0, 0, 0))
+            if iw < 10:
+                return
+            cv.delete("olhos")
+            olhos = (self._layout_hud().get("eyes") or {})
+            if not olhos:
+                return
 
-        def tom(f: float) -> str:
-            r, g, b = 0, 207, 255
-            return f"#{int(r*f):02x}{int(g*f):02x}{int(b*f):02x}"
+            t = self.nucleo.t
+            # Pulso suave branco → vermelho (sem “blob” grosso)
+            fase = (math.sin(t * 2.0) + 1.0) * 0.5
+            if self._falando() or getattr(self, "_busy", False):
+                fase = max(fase, 0.5)
+            cr, cg, cb = 255, int(250 * (1 - fase) + 30 * fase), int(245 * (1 - fase) + 30 * fase)
+            fill = f"#{cr:02x}{cg:02x}{cb:02x}"
 
-        for i, raio in enumerate((118, 96, 74, 52)):
+            for eye in olhos.values():
+                if not isinstance(eye, dict):
+                    continue
+                cx = x0 + iw * float(eye["cx"])
+                cy = y0 + ih * float(eye["cy"])
+                rw = iw * float(eye.get("rw", 0.014))
+                rh = ih * float(eye.get("rh", 0.005))
+                # fenda fina tipo wireframe
+                cv.create_oval(cx - rw, cy - rh, cx + rw, cy + rh, fill=fill, outline="", tags="olhos")
+                cv.create_line(
+                    cx - rw * 0.85, cy, cx + rw * 0.85, cy,
+                    fill="#FFFFFF", width=1, tags="olhos",
+                )
+        except Exception as exc:
+            _log_error(str(exc), "animar_olhos")
+
+    def _animar_reator(self) -> None:
+        """Arc Reactor MCU — triângulo + anéis + fatias (Jayse Hansen / Mark)."""
+        try:
+            cv = getattr(self, "_cena", None)
+            if cv is None or getattr(self, "_cena_photo", None) is None:
+                return
+            x0, y0, iw, ih = getattr(self, "_cena_geom", (0, 0, 0, 0))
+            if iw < 10:
+                return
+            cv.delete("reator")
+
+            lay = self._layout_hud().get("reactor", {})
+            cx = x0 + iw * float(lay.get("cx", 0.67))
+            cy = y0 + ih * float(lay.get("cy", 0.69))
+            R = min(iw, ih) * float(lay.get("r", 0.075))
+            t = self.nucleo.t
+            p = max(0.3, min(1.4, self.nucleo.pulso))
+            if self._falando() or getattr(self, "_busy", False):
+                p = max(p, 0.95)
+            # Pulso lento e pesado (reator de peito no filme)
+            beat = 0.62 + 0.38 * abs(math.sin(t * 2.6))
+
+            def cyan(f: float) -> str:
+                # Paleta Mark II/III: ciano elétrico, quase branco no núcleo
+                f = max(0.0, min(1.0, f))
+                return f"#{int(10 + 50 * f):02x}{int(190 + 50 * f):02x}{int(220 + 35 * f):02x}"
+
+            def ice(f: float) -> str:
+                f = max(0.0, min(1.0, f))
+                v = int(200 + 55 * f)
+                return f"#{v:02x}{v:02x}{255:02x}"
+
+            # Habitação — sem preenchimento opaco (deixa o peito da arte aparecer)
             cv.create_oval(
-                cx - raio, cy - raio, cx + raio, cy + raio,
-                outline=tom(0.35 + 0.2 * p - i * 0.05), width=2, tags="anel",
+                cx - R, cy - R, cx + R, cy + R,
+                fill="", outline=cyan(0.55), width=3, tags="reator",
             )
-        for k in range(3):
-            cv.create_arc(
-                cx - 108, cy - 108, cx + 108, cy + 108,
-                start=-math.degrees(t) * 1.1 + k * 120, extent=55,
-                style=tk.ARC, outline=tom(0.7 + 0.3 * p), width=3, tags="anel",
+            # Aro externo grosso (housing)
+            cv.create_oval(
+                cx - R * 0.96, cy - R * 0.96, cx + R * 0.96, cy + R * 0.96,
+                outline=cyan(0.35 + 0.2 * beat), width=4, tags="reator",
             )
-        # Raios com "values" como no skin do GitHub
-        for i in range(12):
-            a = math.radians(i * 30 + math.degrees(t) * 0.4)
-            x1 = cx + math.cos(a) * 55
-            y1 = cy + math.sin(a) * 55
-            x2 = cx + math.cos(a) * 130
-            y2 = cy + math.sin(a) * 130
-            cv.create_line(x1, y1, x2, y2, fill=tom(0.45), width=1, tags="anel")
+            cv.create_oval(
+                cx - R * 0.88, cy - R * 0.88, cx + R * 0.88, cy + R * 0.88,
+                outline=cyan(0.25), width=1, tags="reator",
+            )
+
+            # Anéis hairline concêntricos (assinatura Jayse Hansen)
+            for rf in (0.78, 0.68, 0.58, 0.48):
+                r = R * rf
+                cv.create_oval(
+                    cx - r, cy - r, cx + r, cy + r,
+                    outline=cyan(0.22 + 0.15 * beat), width=1, tags="reator",
+                )
+
+            # Fatias / pie pieces no anel externo (HUD Avengers)
+            giro = math.degrees(t) * 0.7
+            for i in range(12):
+                a0 = giro + i * 30
+                # gaps entre fatias
+                cv.create_arc(
+                    cx - R * 0.92, cy - R * 0.92, cx + R * 0.92, cy + R * 0.92,
+                    start=a0, extent=18,
+                    style=tk.ARC, outline=cyan(0.55 + 0.3 * beat * (i % 2)),
+                    width=3, tags="reator",
+                )
+
+            # Anel segmentado interno girando no sentido oposto
+            for i in range(8):
+                a0 = -giro * 1.4 + i * 45
+                cv.create_arc(
+                    cx - R * 0.62, cy - R * 0.62, cx + R * 0.62, cy + R * 0.62,
+                    start=a0, extent=28,
+                    style=tk.ARC, outline=cyan(0.7), width=2, tags="reator",
+                )
+
+            # Três braços estruturais (esqueleto do Arc Reactor)
+            for i in range(3):
+                a = -math.pi / 2 + i * (2 * math.pi / 3) + t * 0.15
+                x1 = cx + math.cos(a) * R * 0.18
+                y1 = cy + math.sin(a) * R * 0.18
+                x2 = cx + math.cos(a) * R * 0.82
+                y2 = cy + math.sin(a) * R * 0.82
+                cv.create_line(x1, y1, x2, y2, fill=cyan(0.45), width=2, tags="reator")
+                # nó na ponta
+                nx = cx + math.cos(a) * R * 0.82
+                ny = cy + math.sin(a) * R * 0.82
+                nr = R * 0.045
+                cv.create_oval(
+                    nx - nr, ny - nr, nx + nr, ny + nr,
+                    fill=cyan(0.6), outline=ice(0.8), width=1, tags="reator",
+                )
+
+            # Triângulo clássico (símbolo do peito) — quase estático, leve balanço
+            tri_r = R * (0.44 + 0.02 * beat)
+            ang0 = -math.pi / 2 + 0.04 * math.sin(t * 0.6)
+            tri = []
+            for i in range(3):
+                a = ang0 + i * (2 * math.pi / 3)
+                tri.extend((cx + math.cos(a) * tri_r, cy + math.sin(a) * tri_r))
+            cv.create_polygon(tri, outline=cyan(1.0), fill="", width=3, tags="reator")
+            # arestas internas do triângulo → núcleo
+            for i in range(3):
+                a = ang0 + i * (2 * math.pi / 3)
+                cv.create_line(
+                    cx, cy,
+                    cx + math.cos(a) * tri_r * 0.92,
+                    cy + math.sin(a) * tri_r * 0.92,
+                    fill=cyan(0.35 + 0.25 * beat), width=1, tags="reator",
+                )
+            # Triângulo invertido interno
+            tri2 = []
+            for i in range(3):
+                a = ang0 + math.pi / 3 + i * (2 * math.pi / 3)
+                tri2.extend((cx + math.cos(a) * tri_r * 0.48, cy + math.sin(a) * tri_r * 0.48))
+            cv.create_polygon(
+                tri2, outline=ice(0.7 * beat), fill="", width=1, tags="reator",
+            )
+            # Hexágono de bobina (detalhe MCU)
+            hex_r = R * 0.28
+            hex_pts = []
+            for i in range(6):
+                a = t * 0.4 + i * (math.pi / 3)
+                hex_pts.extend((cx + math.cos(a) * hex_r, cy + math.sin(a) * hex_r))
+            cv.create_polygon(hex_pts, outline=cyan(0.4), fill="", width=1, tags="reator")
+
+            # Núcleo — luz branca-ciano pulsante
+            core = R * (0.14 + 0.05 * beat * p)
+            for k, f in ((2.4, 0.15), (1.7, 0.35), (1.2, 0.65)):
+                rr = core * k
+                cv.create_oval(
+                    cx - rr, cy - rr, cx + rr, cy + rr,
+                    outline=cyan(f * beat), width=1, tags="reator",
+                )
+            cv.create_oval(
+                cx - core, cy - core, cx + core, cy + core,
+                fill=ice(0.9), outline=cyan(1.0), width=2, tags="reator",
+            )
+            cv.create_oval(
+                cx - core * 0.38, cy - core * 0.38, cx + core * 0.38, cy + core * 0.38,
+                fill="#FFFFFF", outline="", tags="reator",
+            )
+
+            # Ticks finos no perímetro (instrumento de voo)
+            for i in range(36):
+                a = math.radians(i * 10 - giro * 0.3)
+                longo = i % 3 == 0
+                r0 = R * (0.94 if longo else 0.96)
+                r1 = R * (0.99 if longo else 0.98)
+                cv.create_line(
+                    cx + math.cos(a) * r0, cy + math.sin(a) * r0,
+                    cx + math.cos(a) * r1, cy + math.sin(a) * r1,
+                    fill=cyan(0.7 if longo else 0.3), width=1, tags="reator",
+                )
+
+            energia = int(40 + 55 * beat * min(1.0, p))
             cv.create_text(
-                cx + math.cos(a) * 145, cy + math.sin(a) * 145,
-                text=f"v{i+17:02d}", fill=tom(0.55), font=(FONTE_MONO, 7), tags="anel",
+                cx, cy + R * 1.18,
+                text=f"ARC REACTOR  ·  {energia}%",
+                fill=cyan(0.75 + 0.2 * beat),
+                font=(FONTE_MONO, max(8, int(ih * 0.014))),
+                tags="reator",
             )
-        cv.create_oval(cx - 10, cy - 10, cx + 10, cy + 10, fill=cor, outline="", tags="anel")
-        cv.create_text(
-            cx, cy + 150, text="jarvis display system",
-            fill=tom(0.85), font=(FONTE_MONO, 9, "bold"), tags="anel",
-        )
+        except Exception as exc:
+            _log_error(str(exc), "animar_reator")
+
+    def _animar_mao(self) -> None:
+        """Repulsor da palma — emissor circular MCU, carga branco↔vermelho."""
+        try:
+            cv = getattr(self, "_cena", None)
+            if cv is None or getattr(self, "_cena_photo", None) is None:
+                return
+            x0, y0, iw, ih = getattr(self, "_cena_geom", (0, 0, 0, 0))
+            if iw < 10:
+                return
+            cv.delete("mao")
+            lay = self._layout_hud().get("hand", {})
+            hx = x0 + iw * float(lay.get("cx", 0.17))
+            hy = y0 + ih * float(lay.get("cy", 0.82))
+            R = min(iw, ih) * float(lay.get("r", 0.035))
+            t = self.nucleo.t
+            # Ciclo de carga: branco frio → vermelho quente
+            fase = (math.sin(t * 2.8) + 1.0) * 0.5
+            r = 255
+            g = int(245 * (1 - fase) + 25 * fase)
+            b = int(255 * (1 - fase) + 35 * fase)
+            cor = f"#{r:02x}{g:02x}{b:02x}"
+            cor2 = f"#{r:02x}{int(g * 0.55):02x}{int(b * 0.55):02x}"
+
+            # Placa circular do gauntlet
+            cv.create_oval(
+                hx - R * 1.35, hy - R * 1.35, hx + R * 1.35, hy + R * 1.35,
+                fill="#0A0A0C", outline=cor2, width=2, tags="mao",
+            )
+            # Anéis de carga concêntricos
+            for i, rf in enumerate((1.15, 0.95, 0.75)):
+                r_a = R * rf * (1.0 + 0.06 * abs(math.sin(t * 3 + i)))
+                cv.create_oval(
+                    hx - r_a, hy - r_a, hx + r_a, hy + r_a,
+                    outline=cor if i == 0 else cor2, width=2 if i == 0 else 1, tags="mao",
+                )
+            # Segmentos ao redor (anel do emissor)
+            giro = math.degrees(t) * 1.2
+            for i in range(8):
+                cv.create_arc(
+                    hx - R * 1.2, hy - R * 1.2, hx + R * 1.2, hy + R * 1.2,
+                    start=giro + i * 45, extent=28,
+                    style=tk.ARC, outline=cor, width=2, tags="mao",
+                )
+            # Núcleo do feixe
+            nr = R * (0.45 + 0.2 * fase)
+            cv.create_oval(
+                hx - nr, hy - nr, hx + nr, hy + nr,
+                fill=cor, outline="#FFFFFF", width=1, tags="mao",
+            )
+            cv.create_oval(
+                hx - nr * 0.35, hy - nr * 0.35, hx + nr * 0.35, hy + nr * 0.35,
+                fill="#FFFFFF", outline="", tags="mao",
+            )
+            # Flash de carga (anel que se expande)
+            onda = (t * 1.8) % 1.5
+            raio = R * (0.9 + 1.4 * onda)
+            fade = max(0.0, 1.0 - onda / 1.5)
+            cv.create_oval(
+                hx - raio, hy - raio, hx + raio, hy + raio,
+                outline=f"#{int(r * fade):02x}{int(g * fade):02x}{int(b * fade):02x}",
+                width=2, tags="mao",
+            )
+        except Exception as exc:
+            _log_error(str(exc), "animar_mao")
 
     # ── Voz e estado ───────────────────────────────────────────────────
 

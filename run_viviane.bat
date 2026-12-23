@@ -1,5 +1,5 @@
 @echo off
 cd /d "%~dp0"
-rem Sobe a janela sem deixar o prompt aberto.
-start "" wscript //nologo "%~dp0iniciar_viviane.vbs"
+rem Projeto unificado: HUD JARVIS + cérebro Viviane (TV box inclusa)
+call "%~dp0iniciar_unificado.bat"
 exit /b 0

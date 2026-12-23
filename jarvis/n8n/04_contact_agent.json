@@ -1,0 +1,174 @@
+{
+  "name": "Contact Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "exec-contact",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [0, 300]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.query || $json.text || $json.chatInput }}",
+        "options": {
+          "systemMessage": "You are a contacts assistant backed by Airtable.\n\n## Overview\nLocate, add or update contacts.\n\n## Tools\n- getContacts: retrieve contact information\n- addOrUpdateContact: store new information or modify existing info\n\nPrefer the primary/most relevant match when multiple contacts share a similar name.\nReturn full name and email when asked."
+        }
+      },
+      "id": "agent-contact",
+      "name": "Contact Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [280, 300],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-4o-mini",
+        "options": {}
+      },
+      "id": "llm-contact",
+      "name": "OpenRouter Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [280, 520],
+      "credentials": {
+        "openRouterApi": {
+          "id": "REPLACE_OPENROUTER_CRED",
+          "name": "OpenRouter account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "mode": "list",
+          "value": "REPLACE_AIRTABLE_BASE"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "list",
+          "value": "REPLACE_AIRTABLE_TABLE"
+        },
+        "returnAll": true,
+        "options": {}
+      },
+      "id": "air-get",
+      "name": "getContacts",
+      "type": "n8n-nodes-base.airtableTool",
+      "typeVersion": 2.1,
+      "position": [160, 700],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "REPLACE_AIRTABLE_CRED",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "mode": "list",
+          "value": "REPLACE_AIRTABLE_BASE"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "list",
+          "value": "REPLACE_AIRTABLE_TABLE"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Name": "={{ $fromAI('name', 'Contact full name', 'string') }}",
+            "Email": "={{ $fromAI('email', 'Contact email', 'string') }}",
+            "Phone": "={{ $fromAI('phone', 'Contact phone optional', 'string') }}"
+          }
+        }
+      },
+      "id": "air-add",
+      "name": "addOrUpdateContact",
+      "type": "n8n-nodes-base.airtableTool",
+      "typeVersion": 2.1,
+      "position": [420, 700],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "REPLACE_AIRTABLE_CRED",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "r1",
+              "name": "response",
+              "value": "={{ $json.output || $json.text || 'Contact task completed.' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ok-contact",
+      "name": "Success Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [560, 220]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e1",
+              "name": "response",
+              "value": "An error occurred, please try again.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "err-contact",
+      "name": "Error Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [560, 400]
+    }
+  ],
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [[{ "node": "Contact Agent", "type": "main", "index": 0 }]]
+    },
+    "Contact Agent": {
+      "main": [
+        [{ "node": "Success Response", "type": "main", "index": 0 }],
+        [{ "node": "Error Response", "type": "main", "index": 0 }]
+      ]
+    },
+    "OpenRouter Chat Model": {
+      "ai_languageModel": [[{ "node": "Contact Agent", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "getContacts": {
+      "ai_tool": [[{ "node": "Contact Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "addOrUpdateContact": {
+      "ai_tool": [[{ "node": "Contact Agent", "type": "ai_tool", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "pinData": {}
+}

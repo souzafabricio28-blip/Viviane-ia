@@ -1,0 +1,220 @@
+{
+  "name": "Calendar Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "exec-cal",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [0, 300]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.query || $json.text || $json.chatInput }}",
+        "options": {
+          "systemMessage": "You are a calendar management assistant for Google Calendar.\n\n## Tools\n- getEvents: list/find events (use before update/delete to obtain event id)\n- createEvent: create events (include attendees emails when provided)\n- updateEvent: update an existing event by id\n- deleteEvent: delete by id\n\n## Notes\nFor updates/deletes: first getEvents, identify the correct event id, then mutate.\nKeep other event details unchanged unless asked.\nReturn a short confirmation with date/time."
+        }
+      },
+      "id": "agent-cal",
+      "name": "Calendar Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [280, 300],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-4o-mini",
+        "options": {}
+      },
+      "id": "llm-cal",
+      "name": "OpenRouter Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [280, 520],
+      "credentials": {
+        "openRouterApi": {
+          "id": "REPLACE_OPENROUTER_CRED",
+          "name": "OpenRouter account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "primary"
+        },
+        "returnAll": false,
+        "limit": 20,
+        "timeMin": "={{ $fromAI('timeMin', 'RFC3339 start window', 'string') }}",
+        "timeMax": "={{ $fromAI('timeMax', 'RFC3339 end window', 'string') }}",
+        "options": {}
+      },
+      "id": "gcal-get",
+      "name": "getEvents",
+      "type": "n8n-nodes-base.googleCalendarTool",
+      "typeVersion": 1.3,
+      "position": [80, 700],
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "REPLACE_GCAL_CRED",
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "primary"
+        },
+        "start": "={{ $fromAI('start', 'Event start RFC3339', 'string') }}",
+        "end": "={{ $fromAI('end', 'Event end RFC3339', 'string') }}",
+        "additionalFields": {
+          "summary": "={{ $fromAI('summary', 'Event title', 'string') }}",
+          "description": "={{ $fromAI('description', 'Event description', 'string') }}",
+          "attendees": "={{ $fromAI('attendees', 'Comma-separated attendee emails', 'string') }}"
+        }
+      },
+      "id": "gcal-create",
+      "name": "createEvent",
+      "type": "n8n-nodes-base.googleCalendarTool",
+      "typeVersion": 1.3,
+      "position": [280, 700],
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "REPLACE_GCAL_CRED",
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "primary"
+        },
+        "eventId": "={{ $fromAI('eventId', 'Google Calendar event id', 'string') }}",
+        "updateFields": {
+          "start": "={{ $fromAI('start', 'New start RFC3339 optional', 'string') }}",
+          "end": "={{ $fromAI('end', 'New end RFC3339 optional', 'string') }}",
+          "summary": "={{ $fromAI('summary', 'New title optional', 'string') }}"
+        }
+      },
+      "id": "gcal-update",
+      "name": "updateEvent",
+      "type": "n8n-nodes-base.googleCalendarTool",
+      "typeVersion": 1.3,
+      "position": [480, 700],
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "REPLACE_GCAL_CRED",
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "delete",
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "primary"
+        },
+        "eventId": "={{ $fromAI('eventId', 'Google Calendar event id', 'string') }}"
+      },
+      "id": "gcal-delete",
+      "name": "deleteEvent",
+      "type": "n8n-nodes-base.googleCalendarTool",
+      "typeVersion": 1.3,
+      "position": [680, 700],
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "REPLACE_GCAL_CRED",
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "r1",
+              "name": "response",
+              "value": "={{ $json.output || $json.text || 'Calendar task completed.' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ok-cal",
+      "name": "Success Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [560, 220]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e1",
+              "name": "response",
+              "value": "An error occurred, please try again.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "err-cal",
+      "name": "Error Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [560, 400]
+    }
+  ],
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [[{ "node": "Calendar Agent", "type": "main", "index": 0 }]]
+    },
+    "Calendar Agent": {
+      "main": [
+        [{ "node": "Success Response", "type": "main", "index": 0 }],
+        [{ "node": "Error Response", "type": "main", "index": 0 }]
+      ]
+    },
+    "OpenRouter Chat Model": {
+      "ai_languageModel": [[{ "node": "Calendar Agent", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "getEvents": {
+      "ai_tool": [[{ "node": "Calendar Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "createEvent": {
+      "ai_tool": [[{ "node": "Calendar Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "updateEvent": {
+      "ai_tool": [[{ "node": "Calendar Agent", "type": "ai_tool", "index": 0 }]]
+    },
+    "deleteEvent": {
+      "ai_tool": [[{ "node": "Calendar Agent", "type": "ai_tool", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "pinData": {}
+}

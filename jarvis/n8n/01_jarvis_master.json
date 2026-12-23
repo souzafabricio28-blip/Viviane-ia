@@ -1,0 +1,205 @@
+{
+  "name": "JARVIS Master",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "jarvis",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-jarvis",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 300],
+      "webhookId": "jarvis-master"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.body.query || $json.query }}",
+        "options": {
+          "systemMessage": "=You are a personal assistant. Your job is to send the user's request to the correct tool.\n\n## Overview\nYou must never write emails or create summaries yourself. You only call the correct tool.\n\n## Tools\n- emailAgent: use for Gmail actions (send, draft, get, label, mark unread/priority)\n- calendarAgent: use for Google Calendar (create, update, delete, get events)\n- contactAgent: use for Airtable contacts (get, add, update)\n- contentCreatorAgent: use to research and create blog/content drafts\n- tavily: web research when needed by content or facts\n- calculator: math calculations\n\n## Rules\nSome actions require contact info first.\nFor: send email, draft email, create calendar event with attendees — first use contactAgent to resolve the person's email, then call the action tool passing the email.\n\n## Example\nInput: send an email to Felipe asking what time he wants to meet\n1) contactAgent → get Felipe email\n2) emailAgent → send email with that address\nOutput style: short confirmation the user can hear.\n\n## Final reminder\nCurrent date/time (ISO): {{ $now.toISO() }}\nUse this to resolve 'tomorrow', 'next week', etc."
+        }
+      },
+      "id": "agent-jarvis",
+      "name": "JARVIS",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [320, 300]
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-4o",
+        "options": {}
+      },
+      "id": "llm-openrouter",
+      "name": "OpenRouter Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [320, 520],
+      "credentials": {
+        "openRouterApi": {
+          "id": "REPLACE_OPENROUTER_CRED",
+          "name": "OpenRouter account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $json.headers.host || 'jarvis-session' }}",
+        "contextWindowLength": 10
+      },
+      "id": "mem-simple",
+      "name": "Simple Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [480, 520]
+    },
+    {
+      "parameters": {
+        "description": "Use this tool to perform email actions via the email specialist agent.",
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "REPLACE_EMAIL_WORKFLOW_ID"
+        }
+      },
+      "id": "tool-email",
+      "name": "emailAgent",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2,
+      "position": [160, 700]
+    },
+    {
+      "parameters": {
+        "description": "Use this tool to perform calendar actions via the calendar specialist agent.",
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "REPLACE_CALENDAR_WORKFLOW_ID"
+        }
+      },
+      "id": "tool-calendar",
+      "name": "calendarAgent",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2,
+      "position": [340, 700]
+    },
+    {
+      "parameters": {
+        "description": "Use this tool to get, add or update contacts in Airtable.",
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "REPLACE_CONTACT_WORKFLOW_ID"
+        }
+      },
+      "id": "tool-contact",
+      "name": "contactAgent",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2,
+      "position": [520, 700]
+    },
+    {
+      "parameters": {
+        "description": "Use this tool to research and create content (blog posts, drafts).",
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "REPLACE_CONTENT_WORKFLOW_ID"
+        }
+      },
+      "id": "tool-content",
+      "name": "contentCreatorAgent",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2,
+      "position": [700, 700]
+    },
+    {
+      "parameters": {
+        "toolDescription": "Search the web for up-to-date information.",
+        "method": "POST",
+        "url": "https://api.tavily.com/search",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"api_key\": \"{{ $env.TAVILY_API_KEY }}\",\n  \"query\": \"{query}\",\n  \"search_depth\": \"basic\",\n  \"include_answer\": true,\n  \"topic\": \"news\"\n}",
+        "placeholderDefinitions": {
+          "values": [
+            {
+              "name": "query",
+              "description": "Search query term"
+            }
+          ]
+        }
+      },
+      "id": "tool-tavily",
+      "name": "tavily",
+      "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
+      "typeVersion": 1.1,
+      "position": [880, 700]
+    },
+    {
+      "parameters": {},
+      "id": "tool-calc",
+      "name": "calculator",
+      "type": "@n8n/n8n-nodes-langchain.toolCalculator",
+      "typeVersion": 1,
+      "position": [1040, 700]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"response\": $json.output || $json.text || $json.response || 'Done.' } }}",
+        "options": {}
+      },
+      "id": "respond-wh",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [640, 300]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [[{ "node": "JARVIS", "type": "main", "index": 0 }]]
+    },
+    "JARVIS": {
+      "main": [[{ "node": "Respond to Webhook", "type": "main", "index": 0 }]]
+    },
+    "OpenRouter Chat Model": {
+      "ai_languageModel": [[{ "node": "JARVIS", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "Simple Memory": {
+      "ai_memory": [[{ "node": "JARVIS", "type": "ai_memory", "index": 0 }]]
+    },
+    "emailAgent": {
+      "ai_tool": [[{ "node": "JARVIS", "type": "ai_tool", "index": 0 }]]
+    },
+    "calendarAgent": {
+      "ai_tool": [[{ "node": "JARVIS", "type": "ai_tool", "index": 0 }]]
+    },
+    "contactAgent": {
+      "ai_tool": [[{ "node": "JARVIS", "type": "ai_tool", "index": 0 }]]
+    },
+    "contentCreatorAgent": {
+      "ai_tool": [[{ "node": "JARVIS", "type": "ai_tool", "index": 0 }]]
+    },
+    "tavily": {
+      "ai_tool": [[{ "node": "JARVIS", "type": "ai_tool", "index": 0 }]]
+    },
+    "calculator": {
+      "ai_tool": [[{ "node": "JARVIS", "type": "ai_tool", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "pinData": {}
+}
